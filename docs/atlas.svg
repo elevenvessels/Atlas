@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="340" viewBox="0 0 1200 340" role="img" aria-labelledby="title">
+  <title id="title">Atlas — a moodboard with a sunset, architectural studies and a color palette</title>
+  <defs>
+    <linearGradient id="amber" x2="0.9" y2="1">
+      <stop stop-color="#ffe4bb"/><stop offset="1" stop-color="#ef985b"/>
+    </linearGradient>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#ba6553"/><stop offset="1" stop-color="#ffce96"/>
+    </linearGradient>
+    <pattern id="grid" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#ffffff" opacity=".14"/>
+    </pattern>
+    <clipPath id="poster"><rect width="195" height="248" rx="6"/></clipPath>
+    <clipPath id="arch"><rect width="165" height="155" rx="6"/></clipPath>
+  </defs>
+  <rect width="1200" height="340" rx="24" fill="#1c1c20"/>
+  <rect x="540" width="650" height="340" fill="url(#grid)"/>
+  <g font-family="Segoe UI,Arial,sans-serif">
+    <path transform="translate(66 99) scale(2.4)" fill="url(#amber)" d="M0 30 L14 2 H18 L32 30 H24 L16 14 L13 20 H16 L18 24 H11 L8 30 Z"/>
+    <text x="164" y="169" fill="#fff5ec" font-weight="700" font-size="90" letter-spacing="-4">Atlas</text>
+    <text x="70" y="224" fill="#e1d6cc" font-size="25">A local-first visual workspace</text>
+    <text x="665" y="31" fill="#fcb887" font-size="14" font-weight="600">01 / Golden hour</text>
+    <rect x="665" y="43" width="427" height="242" rx="18" stroke="#ad805b" fill="#ffb772" fill-opacity=".06"/>
+    <g transform="translate(682 60) scale(.84)" clip-path="url(#poster)">
+      <rect width="195" height="248" fill="url(#sky)"/>
+      <circle cx="122" cy="88" r="47" fill="#ffe2a9"/>
+      <path d="M0 165L69 81 140 169 195 99V248H0" fill="#904942"/>
+      <path d="M0 143Q70 190 195 117V248H0" fill="#522f36"/>
+      <path d="M0 166Q95 158 195 214V248H0" fill="#292535"/>
+    </g>
+    <g transform="translate(860 60) scale(1.3 1)" clip-path="url(#arch)">
+      <rect width="165" height="155" fill="#eed6b4"/>
+      <path d="M0 0H142V155H0" fill="#d9976f"/>
+      <path d="M0 0L142 122V155H0" fill="#a85a40"/>
+      <path d="M38 155V68a36 42 0 0 1 72 0V155" fill="#542f32"/>
+      <path d="M57 155V77a26 35 0 0 1 53 0V155" fill="#28232a"/>
+      <path d="M57 155L110 124V155" fill="#ffe2af"/>
+    </g>
+    <g transform="translate(860 226)">
+      <rect width="215" height="42" rx="6" fill="#312e31"/>
+      <circle cx="24" cy="21" r="12" fill="#ffe2af"/><circle cx="66" cy="21" r="12" fill="#d9976f"/>
+      <circle cx="108" cy="21" r="12" fill="#ba6553"/><circle cx="150" cy="21" r="12" fill="#904942"/>
+      <circle cx="192" cy="21" r="12" fill="#542f32"/>
+    </g>
+    <path d="M1062 258l10 35 6-13 14-4Z" fill="#ffb77f" stroke="#201e21" stroke-width="2"/>
+  </g>
+</svg>

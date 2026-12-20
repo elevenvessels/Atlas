@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Atlas · Мудборд</title><link rel="stylesheet" href="atlas.css"><script defer src="settings.js"></script><script defer src="atlas.js"></script><script defer src="board.js"></script><link rel="stylesheet" href="map.css"><script defer src="map.js"></script><link rel="stylesheet" href="controls.css"><script defer src="controls.js"></script><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="space.css"></head>
+<body class="home"><header><strong class="brand">ATLAS</strong>
+<button id="home" data-icon title="Карта"><span>Карта</span></button><select id="spaces" aria-label="Пространства" disabled></select><button id="new" disabled data-icon title="Пространство"><span>Пространство</span></button>
+<span class="spacer"></span><button id="backup" disabled data-icon title="Создать копию"><span>Создать копию</span></button>
+<button id="restore" disabled data-icon title="Восстановить в новую папку"><span>Восстановить в новую папку</span></button><button id="settingsButton" data-icon aria-label="Настройки" title="Настройки"></button></header>
+<dialog id="settings" aria-labelledby="settingsHeading">
+<div class="row"><h2 id="settingsHeading">Настройки</h2><button id="dismiss" data-icon aria-label="Закрыть"></button></div>
+<div class="row language"><label for="language">Язык</label><select id="language"><option value="ru">Русский</option><option value="en">English</option></select></div>
+<h3>Тёмные темы</h3><div class="themes" id="dark"></div>
+<h3>Светлые темы</h3><div class="themes" id="light"></div>
+</dialog>
+<dialog id="spaceMenu" aria-label="Действия с пространством">
+<button id="askDelete" data-icon>Удалить пространство</button>
+</dialog>
+<dialog id="deleteDialog" aria-labelledby="deleteHeading" aria-describedby="deleteNote">
+<h2 id="deleteHeading">Удалить пространство?</h2>
+<strong id="deleteTitle"></strong>
+<p id="deleteNote">Бриф и мудборд будут удалены. Материалы останутся в библиотеке и на других досках.</p>
+<div class="row"><button id="keepSpace" autofocus>Отмена</button><button id="deleteSpace" data-icon>Удалить</button></div>
+</dialog>
+<dialog id="creator"><form autocomplete="off" id="create"><h2>Новое пространство</h2>
+<label>Название<input autocomplete="off" id="newTitle" required maxlength="100" autofocus></label>
+<div id="emojiGrid" role="group" aria-label="Эмодзи"></div>
+<div class="row"><button id="cancel" type="button">Отмена</button><button class="primary" data-icon title="Создать"><span>Создать</span></button></div></form></dialog>
+<section id="map" aria-label="Карта пространств">
+<div class="mapTitle"><h1>Пространства</h1><span id="total"></span></div>
+<div id="sky"></div>
+<div id="world"><svg id="threads" aria-hidden="true"></svg></div>
+<div id="mapTools"><button aria-label="Отдалить карту" id="less" data-icon></button><output id="scale"></output><button aria-label="Приблизить карту" id="more" data-icon></button><button id="all" data-icon title="Показать всё"><span>Показать всё</span></button></div>
+</section>
+<main><aside id="drawer" inert><div class="row"><button id="closeLibrary" data-icon aria-label="Закрыть библиотеку"></button><h2>Библиотека</h2><button class="primary" id="import" data-icon title="Импорт…"><span>Импорт…</span></button></div>
+<input autocomplete="off" type="search" id="search" placeholder="Название, тег или описание" aria-label="Поиск по библиотеке">
+<small id="count"></small><div id="library"></div></aside>
+<div id="split" role="separator" aria-label="Ширина библиотеки" aria-orientation="vertical" tabindex="0"></div>
+<section class="board"><div class="row tools" hidden>
+<button id="openLibrary" data-icon aria-controls="drawer" aria-expanded="false" title="Библиотека"><span>Библиотека</span></button>
+<button id="briefTab" data-icon title="Бриф"><span>Бриф</span></button>
+
+<button id="handTool" aria-label="Рука" aria-pressed="false" aria-keyshortcuts="H Space" title="Рука · H или удерживайте пробел"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 13V5.8a1.65 1.65 0 0 1 3.3 0V11 3.7a1.65 1.65 0 0 1 3.3 0V11 5a1.65 1.65 0 0 1 3.3 0v7-4a1.65 1.65 0 0 1 3.3 0v6a8 8 0 0 1-8 8c-3 0-5.3-1.6-7-4.1l-3.1-5a1.8 1.8 0 0 1 2.8-2.2Z"/></svg></button>
+<button id="newNote" data-icon title="Добавить заметку" aria-label="Добавить заметку"></button>
+<button id="groupAction" data-icon title="Сгруппировать" aria-label="Сгруппировать" aria-pressed="false"></button>
+<div id="zoom"><button id="minus" aria-label="Отдалить" data-icon></button><output id="percent">100%</output>
+<button id="plus" aria-label="Приблизить" data-icon></button><button id="fit" data-icon title="Показать всё"><span>Показать всё</span></button></div></div>
+<section id="briefPane" hidden aria-label="Бриф">
+<div class="reference"><div id="coverFrame">
+<button id="cover" aria-label="Выбрать референс" title="Выбрать референс"><span id="coverEmpty" data-icon>Выбрать референс</span></button>
+<button id="clearCover" data-icon hidden title="Убрать референс" aria-label="Убрать референс"></button>
+</div></div>
+<div class="briefCopy">
+<div class="row"><h2>Бриф</h2><small id="dirty" role="status"></small><button id="save" data-icon title="Сохранить" aria-label="Сохранить" disabled></button></div>
+<input autocomplete="off" id="title" maxlength="100" aria-label="Название" placeholder="Название" disabled>
+<label for="brief">Описание</label>
+<textarea autocomplete="off" id="brief" placeholder="Задача, аудитория, настроение и ограничения…" disabled></textarea>
+<div class="briefActions"><button id="briefLibrary" data-icon aria-controls="drawer" aria-expanded="false">Библиотека</button>
+<button id="boardTab" class="primary" data-icon>Мудборд</button></div>
+</div></section>
+<div id="canvas" tabindex="0" aria-label="Мудборд"></div>
+<p id="hint">Shift + протяжка по фону — рамка · Shift + клик — изменить выбор · Esc снимает выделение</p></section></main>
+<dialog id="noteDialog" aria-label="Заметка"><form id="noteForm">
+<div class="noteBar">
+<button id="noteFill" type="button" title="Цвет заливки" aria-label="Цвет заливки"></button>
+<button id="noteBorder" type="button" title="Рамка" aria-label="Рамка"></button>
+<button id="noteBold" type="button" title="Полужирный" aria-label="Полужирный"><b>B</b></button>
+<button id="noteAlign" type="button" title="Выравнивание текста" aria-label="Выравнивание текста"><i></i></button>
+<button id="noteSize" type="button" title="Размер текста" aria-label="Размер текста">Aa</button>
+<button id="noteRemove" type="button" data-icon="remove" title="Удалить заметку" aria-label="Удалить заметку"></button>
+<button id="noteClose" type="button" data-icon title="Отмена" aria-label="Отмена"></button>
+<button id="noteSave" data-icon title="Сохранить" aria-label="Сохранить"></button></div>
+<div id="noteColors" hidden></div>
+<textarea id="noteBody" autofocus required maxlength="2000" rows="2" aria-label="Текст заметки" placeholder="Текст заметки"></textarea>
+</form></dialog>
+<dialog id="labelDialog" aria-label="Название группы"><form id="labelForm">
+<input id="groupName" maxlength="80" autocomplete="off" autofocus placeholder="Название группы" aria-label="Название группы">
+<button data-icon id="saveLabel" title="Сохранить" aria-label="Сохранить"></button>
+<div id="frameColors"><input type="color" id="customFrameColor" title="Цвет группы" aria-label="Цвет группы"></div>
+<label id="radiusControl"><span>Скругление</span><input id="frameRadius" type="range" min="0" max="48" step="1" value="19"><output id="radiusValue" for="frameRadius"></output></label>
+<button type="button" id="deleteFrame" hidden>Удалить пустую группу</button>
+<button type="button" id="autoFrame" aria-pressed="false">По размеру содержимого</button>
+</form></dialog>
+<dialog id="editor" aria-labelledby="heading"><form autocomplete="off" id="metadata">
+<div class="row"><h2 id="heading">Материал</h2><button type="button" id="close" aria-label="Закрыть" data-icon></button></div>
+<div id="picture"></div>
+<div class="assetFields">
+<label>Название<input autocomplete="off" id="name" required maxlength="100"></label>
+<label id="tagField">Теги через запятую<input autocomplete="off" id="tags" maxlength="500" placeholder="Свет, обложка"></label>
+<label>Описание<textarea autocomplete="off" id="description" rows="3" maxlength="5000"></textarea></label>
+<div id="usage"></div></div><small id="error" role="alert"></small>
+<button class="primary" id="apply" data-icon title="Сохранить для всех досок"><span>Сохранить для всех досок</span></button>
+</form></dialog>
+<dialog id="viewer" aria-label="Просмотр изображения">
+<button id="viewerPrev" class="slideArrow" aria-label="Предыдущее изображение"><svg aria-hidden="true" width="23" height="23" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M165.66,202.34a8,8,0,0,1-11.32,11.32l-80-80a8,8,0,0,1,0-11.32l80-80a8,8,0,0,1,11.32,11.32L91.31,128Z"/></svg></button>
+<button id="viewerNext" class="slideArrow" aria-label="Следующее изображение"><svg aria-hidden="true" width="23" height="23" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"/></svg></button>
+<div id="slideInfo" role="status" aria-atomic="true"><strong id="slideName"></strong><span id="slideCount"></span></div>
+<button id="viewerClose" data-icon aria-label="Закрыть" title="Закрыть" autofocus></button>
+</dialog>
+<footer id="status" role="status">Открываю локальное хранилище…</footer></body></html>

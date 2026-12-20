@@ -1,0 +1,16 @@
+/target/
+/output/
+/gen/
+*.exe
+*.pdb
+*.log
+*.sqlite*
+*.db
+.env
+.env.*
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store
