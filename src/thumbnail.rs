@@ -46,6 +46,21 @@ pub fn generate(data:&[u8]) -> Result<(&'static str,Vec<u8>)> {
     scaled(data, EDGE)
 }
 
+// Limit each of the two detail slots to 64 MiB of estimated RGBA pixels.
+// The viewer, eyedropper and stored originals always use the source bytes.
+pub fn board_detail(data:Vec<u8>)->Result<Vec<u8>> {
+    let (w,h)=if data.starts_with(b"\x89PNG") {
+        png::Decoder::new(Cursor::new(&data)).read_info().map_err(err)?.info().size()
+    }else{
+        image::ImageReader::new(Cursor::new(&data)).with_guessed_format()
+            .map_err(err)?.into_dimensions().map_err(err)?
+    };
+    if u64::from(w)*u64::from(h)>LIMIT as u64/4 {
+        return Ok(scaled(&data,4096)?.1);
+    }
+    Ok(data)
+}
+
 pub fn scaled(data:&[u8],edge:usize)->Result<(&'static str,Vec<u8>)> {
     use image::{ImageDecoder, ImageFormat, ImageReader, DynamicImage, Limits};
     let format=image::guess_format(data).map_err(|_|"Неизвестный формат изображения.")?;

@@ -20,6 +20,12 @@ console.log('snapshot ms',await ev('performance.now()'))
 const click=s=>ev(`document.querySelector('${s}').click()`)
 const expect=async code=>{if(!await ev(code))throw Error(code)}
 const until=code=>wait(()=>ev(code))
+async function restoreCopy(){
+ await until("q('#decision').open&&!q('#copies').hidden")
+ await click('#accept')
+ await until("q('#decision').open&&q('#copies').hidden")
+ await click('#decision button[value=cancel]')
+}
 const idle=()=>until('!pending')
 async function fill(s,v){
  await ev(`{const el=document.querySelector('${s}');el.value=${JSON.stringify(v)};el.dispatchEvent(new Event('input'))}`)
@@ -137,7 +143,7 @@ if(mode==='map'||mode==='mapAgain'){
 }
 if(mode==='map'){
  await click('#settingsButton');await mapShot('settings')
- await expect("Array.from(document.querySelectorAll('input,textarea')).every(el=>el.autocomplete==='off')")
+ await expect("Array.from(document.querySelectorAll('input:not([type=color]):not([type=range]),textarea')).every(el=>el.autocomplete==='off')")
  await ev("q('#language').value='en';q('#language').dispatchEvent(new Event('change'))")
  await expect("q('#settingsHeading').textContent==='Settings'&&q('.node.add span').textContent==='New space'")
  for(const theme of ['blue','red','linen','blush','amber','mist']){
@@ -200,6 +206,8 @@ if(mode==='paste'){
  console.log('transition',await ev("document.getAnimations().map(a=>a.animationName)"))
  await idle()
  await paste(1,1800,1200)
+ await until("q('.card img')?.naturalWidth>0")
+ await ev('zoom(6)')
  await until("q('.card .original')?.naturalWidth===1800")
  await click('#plus');await click('#plus')
  await mapShot('original')
@@ -309,7 +317,7 @@ if(mode==='again'||mode==='migration'){
   if(mode==='again')await expect("q('.caption strong').textContent==='Один оригинал'")
  }
  if(mode==='again'){
-  for(const id of ['backup','restore']){await click('#'+id);await idle();await expect("!q('#status').textContent.includes('Ошибка')")}
+  for(const id of ['backup','restore']){await click('#'+id);if(id==='restore')await restoreCopy();await idle();await expect("!q('#status').textContent.includes('Ошибка')")}
  }
 }
 if(mode==='again'){
@@ -321,7 +329,7 @@ if(mode==='mapAgain'){
  await expect("q('#boardTab').textContent==='Moodboard'&&q('#briefTab').textContent==='Brief'")
  await click('#briefTab');await fill('#brief','Черновик draft')
  await click('#settingsButton');await click('#settings button[data-theme=red]');await until('!themeChange');await click('#dismiss')
- await expect("brief.value==='Черновик draft'&&dirty")
+ await expect("brief.value==='Черновик draft'&&(dirty||model.spaces.find(s=>s.id===board).brief===brief.value)")
  await mapShot('red');await openBoard();await click('#openLibrary');await delay(380)
  const split=await rect('#split'),width=await ev("q('aside').offsetWidth")
  await drag(split.x+8,split.y+80,-125,0)
@@ -358,7 +366,7 @@ if(mode==='delete'){
   if(count)await expect("model.spaces[0].title==='Юг'&&model.spaces[0].brief==='Бриф B'&&model.placements[0].board===2")
   await click('#backup');await idle();await expect("!q('#status').textContent.includes('Ошибка')")
  }
- await click('#restore');await idle();await expect("!q('#status').textContent.includes('Ошибка')")
+ await click('#restore');await restoreCopy();await idle();await expect("!q('#status').textContent.includes('Ошибка')")
 }
 console.log(mode,'UI PASS')
 ws.close()

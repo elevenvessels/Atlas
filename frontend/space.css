@@ -172,12 +172,12 @@ main:not(:has(#split:active)){transition:grid-template-columns 320ms cubic-bezie
 .marquee{z-index:4;outline-style:solid;background:color-mix(in srgb,var(--accent) 12%,transparent)}
 #metadata,#metadata label,#metadata textarea{min-width:0}
 #metadata #description{resize:none;overflow-y:auto;max-width:100%}
-.palette{display:flex;grid-column:1/-1;gap:4px;justify-content:center;width:100%;max-width:288px}
+.palette{display:flex;grid-column:1/-1;gap:0;overflow:hidden;border-radius:8px;width:100%}
 
 .palette button.copied::after{content:"";display:block;width:18px;height:18px;margin:auto;background:white;mask:url("phosphor/check.svg") center/contain no-repeat}
 .palette button.copied{box-shadow:inset 0 0 0 30px #0008}
-.palette button{flex:1;min-width:0;max-width:64px;height:26px;padding:0;border-radius:6px;border:1px solid #8886;color:white;text-shadow:0 1px 3px black,0 0 2px black}
-.palette button:hover,.palette button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.palette button{flex:1;min-width:0;height:26px;padding:0;border-radius:0;border:0;transition:none;color:white;text-shadow:0 1px 3px black,0 0 2px black}
+.palette button:enabled:is(:hover,:active,:focus-visible){transform:none;outline:2px solid white;outline-offset:-3px;box-shadow:inset 0 0 0 1px #0006}
 
 #editor{width:min(704px,94vw);padding:20px 24px 24px;border-radius:18px}
 #metadata{grid-template-columns:minmax(0, .94fr) minmax(0,1.06fr);gap:18px 24px}
@@ -318,3 +318,43 @@ main:not(:has(#split:active)){transition:grid-template-columns 320ms cubic-bezie
 #canvas.handMode:active{cursor:grabbing}
 #canvas.handMode *,#canvas.handMode .frameEdge,#canvas.handMode .groupBox .handle{pointer-events:none!important}
 #canvas.handMode .caption{visibility:hidden}
+
+#decision{max-width:min(440px,92vw)}
+#decision select{width:100%;margin-block:12px}
+#decision p{overflow-wrap:anywhere}
+#decision p:empty,#decision select[hidden]{display:none}
+
+#paletteTool{width:42px;height:42px;display:grid;place-items:center}
+#paletteTool[aria-pressed=true]{color:var(--accent);background:var(--tint);border-color:var(--accent)}
+#canvas.paletteMode .card[data-image]:hover{cursor:crosshair;outline:2px solid var(--accent);outline-offset:3px}
+#canvas.paletteMode .caption{display:none}
+.colorStrip>.palette{height:100%;max-width:none}
+.colorStrip>.palette button{height:100%;min-height:0;cursor:grab}
+.colorStrip>.palette button:active{cursor:grabbing}
+#canvas.handMode .colorStrip button{cursor:inherit}
+.colorStrip .caption{width:240px}
+.colorStrip.chosen{outline-offset:3px;outline-width:1px}
+#paletteDialog{width:min(464px,94vw)}
+#paletteForm{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+#paletteForm label{display:grid;grid-template-columns:100px 1fr;align-items:center}
+#paletteSample .palette{height:100%}
+#paletteSample .palette button{height:100%;min-height:0}
+#paletteForm input{padding:0;min-width:0;width:100%}
+#paletteCancel{font-size:21px;padding:2px 9px}
+#paletteForm .row{gap:5px}
+@container(max-width:560px){.board .tools{flex-wrap:wrap}}
+
+#stripSource:not([hidden]){display:grid;place-items:center}
+#stripSource img{display:block;max-width:100%;max-height:min(28vh,245px);border-radius:8px;user-select:none}
+#stripSource.picking img{cursor:crosshair}
+#stripScale{display:flex;align-items:center;gap:10px}
+#stripScale input{flex:1}
+#stripTotal{min-width:2ch;font-variant-numeric:tabular-nums}
+#stripHex{font:600 14px Consolas,monospace}
+#stripPicked{flex:1;color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+#stripPicker[hidden]{display:none}
+#paletteSample .palette{touch-action:none;user-select:none}
+#paletteSample .palette button{cursor:grab}
+#paletteSample button[aria-pressed=true]{box-shadow:inset 0 0 0 2px #1a1b20,inset 0 0 0 4px white}
+#paletteSample .sorting button{cursor:grabbing}
+#paletteSample .sorting button[aria-pressed=true]{z-index:1;filter:brightness(1.13)}

@@ -58,6 +58,7 @@ for(const dialog of document.querySelectorAll('dialog')){
    if(dialog===viewer)closeViewer();
    else if(dialog===noteDialog&&noteBody.value.trim())q('#noteForm').requestSubmit();
    else if(dialog===labelDialog)q('#labelForm').requestSubmit();
+   else if(dialog===editor)closeEditor();
    else dialog.close();
   }
   outside=false;

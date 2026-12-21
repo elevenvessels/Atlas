@@ -14,11 +14,52 @@ type Result<T> = std::result::Result<T, String>;
 fn err(e: impl std::fmt::Display) -> String { e.to_string() }
 struct Storage(PathBuf);
 
+#[cfg(windows)]
+fn workspace_lock(root:&Path)->Result<fs::File>{
+    use std::os::windows::fs::OpenOptionsExt;
+    fs::create_dir_all(root).map_err(err)?;
+    fs::OpenOptions::new().create(true).read(true).write(true).share_mode(0)
+        .open(root.join(".atlas.lock")).map_err(|e|if e.raw_os_error()==Some(32){
+            "Atlas is already using this workspace. / Рабочая папка уже открыта в Atlas.".into()
+        }else{err(e)})
+}
+
+#[cfg(windows)]
+#[test]
+fn one_writer_per_workspace(){
+    let root=PathBuf::from("target").join(format!("lock-{}",std::process::id()));
+    let first=workspace_lock(&root).unwrap();
+    assert!(workspace_lock(&root).is_err());
+    drop(first);
+    assert!(workspace_lock(&root).is_ok());
+}
+
+#[derive(Serialize,serde::Deserialize)]
+struct MapState {board:i64, emoji:String, x:Option<f64>, y:Option<f64>}
+
+fn store_map(db:&mut Connection,items:Vec<MapState>)->Result<()> {
+    let tx=db.transaction().map_err(err)?;
+    for item in items {
+        if item.emoji.chars().count()>32 || item.x.is_some()!=item.y.is_some() ||
+           item.x.into_iter().chain(item.y).any(|n|!n.is_finite()){return Err("Недопустимый размер или положение.".into());}
+        tx.execute("INSERT INTO map_state(board,emoji,x,y) VALUES(?1,?2,?3,?4)
+            ON CONFLICT(board) DO UPDATE SET emoji=excluded.emoji,x=excluded.x,y=excluded.y",
+            params![item.board,item.emoji,item.x,item.y]).map_err(err)?;
+    }
+    tx.commit().map_err(err)
+}
+
+#[tauri::command]
+fn save_map(store:State<'_,Storage>,items:Vec<MapState>)->Result<()>{
+    store_map(&mut store.connection()?,items)
+}
+
+
 #[derive(Clone, Copy)]
 enum Destination {
     Library,
     Reference(i64),
-    Canvas { board:i64, x:f64, center_y:f64, width:f64 },
+    Canvas { board:i64, cluster:i64, x:f64, center_y:f64, width:f64 },
 }
 
 #[derive(Serialize)]
@@ -28,7 +69,7 @@ struct Placement { board:i64, asset:i64, x:f64, y:f64, width:f64 }
 #[derive(Serialize)]
 struct Space { id:i64, title:String, brief:String, reference:Option<i64> }
 #[derive(Serialize)]
-struct Snapshot { empty_groups:Vec<BoardItem>, notes:Vec<BoardItem>, spaces:Vec<Space>, assets: Vec<Asset>, placements: Vec<BoardItem> }
+struct Snapshot { profile:String, map_state:Vec<MapState>, empty_groups:Vec<BoardItem>, notes:Vec<BoardItem>, spaces:Vec<Space>, assets: Vec<Asset>, placements: Vec<BoardItem> }
 
 // Positive keys are assets, negative keys are notes. Zero denotes an empty frame keyed by cluster.
 #[derive(Serialize,serde::Deserialize,Debug,Clone,PartialEq)]
@@ -39,7 +80,7 @@ struct BoardItem {
 }
 
 fn read_layout(db:&Connection, board:Option<i64>)->Result<Vec<BoardItem>> {
-    let mut stmt=db.prepare("SELECT p.board,p.asset,p.x,p.y,p.width,p.body,coalesce(g.cluster,0),coalesce(s.label,''),coalesce(s.style,0),f.color,f.x,f.y,f.width,f.height,f.radius
+    let sql="SELECT p.board,p.asset,p.x,p.y,p.width,p.body,coalesce(g.cluster,0),coalesce(s.label,''),coalesce(s.style,0),f.color,f.x,f.y,f.width,f.height,f.radius
         FROM (SELECT board,asset,x,y,width,NULL AS body FROM placement WHERE ?1 IS NULL OR board=?1
         UNION ALL SELECT board,id,x,y,width,body FROM board_note WHERE ?1 IS NULL OR board=?1) p
         LEFT JOIN board_group g ON g.board=p.board AND g.item=p.asset
@@ -47,7 +88,11 @@ fn read_layout(db:&Connection, board:Option<i64>)->Result<Vec<BoardItem>> {
         LEFT JOIN group_frame f ON f.board=p.board AND f.cluster=g.cluster
         UNION ALL SELECT e.board,0,0.,0.,0.,NULL,e.cluster,e.label,0,f.color,f.x,f.y,f.width,f.height,f.radius
         FROM empty_group e JOIN group_frame f USING(board,cluster)
-        WHERE ?1 IS NULL OR e.board=?1 ORDER BY 1,2,7").map_err(err)?;
+        WHERE ?1 IS NULL OR e.board=?1 ORDER BY 1,2,7";
+    // A nullable OR predicate prevents indexed board lookups.
+    let scoped;
+    let query=if board.is_some(){scoped=sql.replace("?1 IS NULL OR ","");&scoped}else{sql};
+    let mut stmt=db.prepare(query).map_err(err)?;
     let rows=stmt.query_map([board],|r|Ok(BoardItem{board:r.get(0)?,asset:r.get(1)?,
         x:r.get(2)?,y:r.get(3)?,width:r.get(4)?,body:r.get(5)?,cluster:r.get(6)?,label:r.get(7)?,style:r.get(8)?,
         frame:match r.get::<_,Option<i64>>(9)? {
@@ -57,18 +102,48 @@ fn read_layout(db:&Connection, board:Option<i64>)->Result<Vec<BoardItem>> {
     rows.collect::<std::result::Result<_,_>>().map_err(err)
 }
 
+#[cfg(test)]
 fn apply_layout(db:&mut Connection,board:i64,before:&[BoardItem],after:&[BoardItem])->Result<()> {
-    let tx=db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(err)?;
-    let current=read_layout(&tx,Some(board))?;
+    write_layout(db,board,before,after,false)
+}
+// Style 128 stores a board palette as source:rounding:height:#RRGGBB:...
+fn valid_strip(body:&str)->bool {
+    let mut fields=body.split(':');
+    let mut number=||fields.next()?.parse::<u64>().ok();
+    if number().is_none() || !matches!(number(),Some(0..=50)) || !matches!(number(),Some(6..=50)){return false;}
+    let mut count=0;
+    for color in fields{
+        if color.len()!=7||!color.starts_with('#')||!color[1..].bytes().all(|b|b.is_ascii_hexdigit()){return false;}
+        count+=1;
+    }
+    (1..=12).contains(&count)
+}
+
+fn layouts_match(current:&[BoardItem],before:&[BoardItem])->bool{
     let close=|a:f64,b:f64|(a-b).abs()<=1e-12*a.abs().max(1.);
-    if current.len()!=before.len() || !current.iter().zip(before).all(|(a,b)|
+    current.len()==before.len() && current.iter().zip(before).all(|(a,b)|
         a.board==b.board && a.asset==b.asset && a.cluster==b.cluster && a.body==b.body && a.style==b.style && a.label==b.label &&
         (match (a.frame,b.frame) {
             (Some((c,x,y,w,h,a)),Some((d,u,v,r,s,b)))=>a==b&&c==d&&close(x,u)&&close(y,v)&&close(w,r)&&close(h,s),
             (None,None)=>true,_=>false,
-        }) && close(a.x,b.x)&&close(a.y,b.y)&&close(a.width,b.width)) {
-        return Err("Доска изменилась. Откройте её заново.".into());
-    }
+        }) && close(a.x,b.x)&&close(a.y,b.y)&&close(a.width,b.width))
+}
+fn write_layout(db:&mut Connection,board:i64,before:&[BoardItem],after:&[BoardItem],delta:bool)->Result<()> {
+    let tx=db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(err)?;
+    let current=read_layout(&tx,Some(board))?;
+    let key=|p:&BoardItem|(p.asset,if p.asset==0{p.cluster}else{0});
+    let affected:std::collections::HashSet<_>=before.iter().chain(after).map(key).collect();
+    let mut expected=Vec::new();
+    let mut target=Vec::new();
+    let (before,after)=if delta {
+        for p in current.iter().filter(|p|!affected.contains(&key(p))){
+            expected.push(p.clone());target.push(p.clone());
+        }
+        expected.extend_from_slice(before);target.extend_from_slice(after);
+        expected.sort_by_key(key);target.sort_by_key(key);
+        (expected.as_slice(),target.as_slice())
+    }else{(before,after)};
+    if !layouts_match(&current,before){return Err("Доска изменилась. Откройте её заново.".into());}
     let mut seen=std::collections::HashSet::new();
     let mut frames=std::collections::HashMap::new();
     let mut empty=std::collections::HashMap::new();
@@ -93,7 +168,7 @@ fn apply_layout(db:&mut Connection,board:i64,before:&[BoardItem],after:&[BoardIt
         }
         if p.board!=board || !seen.insert(p.asset) || !p.x.is_finite() || !p.y.is_finite()
             || !(32.0..=8192.0).contains(&p.width) || p.asset==0 || p.cluster<0
-            || (p.asset<0)!=p.body.is_some() || p.label.chars().count()>80 || !(0..=127).contains(&p.style)
+            || (p.asset<0)!=p.body.is_some() || p.label.chars().count()>80 || !(0..=128).contains(&p.style) || (p.style==128&&!valid_strip(p.body.as_deref().unwrap_or("")))
             || (p.cluster==0&&!p.label.is_empty()) || (p.asset>0&&p.style!=0)
             || p.body.as_ref().is_some_and(|s|s.trim().is_empty()||s.chars().count()>2000) {
             return Err("Недопустимый размер или положение.".into());
@@ -155,8 +230,8 @@ fn apply_layout(db:&mut Connection,board:i64,before:&[BoardItem],after:&[BoardIt
 }
 
 #[tauri::command]
-fn save_layout(store:State<'_,Storage>,board:i64,before:Vec<BoardItem>,after:Vec<BoardItem>)->Result<()> {
-    apply_layout(&mut store.connection()?,board,&before,&after)
+async fn save_layout(app:tauri::AppHandle,board:i64,before:Vec<BoardItem>,after:Vec<BoardItem>,delta:Option<bool>)->Result<()> {
+    tauri::async_runtime::spawn_blocking(move ||write_layout(&mut app.state::<Storage>().connection()?,board,&before,&after,delta.unwrap_or(false))).await.map_err(err)?
 }
 
 impl Storage {
@@ -198,7 +273,11 @@ impl Storage {
             .collect::<std::result::Result<_,_>>().map_err(err)?;
         let (empty_groups,items):(Vec<_>,Vec<_>)=read_layout(&c,None)?.into_iter().partition(|p|p.asset==0);
         let (notes,placements)=items.into_iter().partition(|p|p.asset<0);
-        Ok(Snapshot{spaces,assets,placements,notes,empty_groups})
+        let profile=self.0.to_string_lossy().to_string();
+        let mut query=c.prepare("SELECT board,emoji,x,y FROM map_state").map_err(err)?;
+        let map_state=query.query_map([],|r|Ok(MapState{board:r.get(0)?,emoji:r.get(1)?,x:r.get(2)?,y:r.get(3)?})).map_err(err)?
+            .collect::<std::result::Result<_,_>>().map_err(err)?;
+        Ok(Snapshot{profile,map_state,spaces,assets,placements,notes,empty_groups})
     }
 
     fn import(&self, source: &Path) -> Result<()> {
@@ -232,7 +311,7 @@ impl Storage {
                     tx.execute("INSERT INTO brief_reference(board,asset) VALUES(?1,?2)
                         ON CONFLICT(board) DO UPDATE SET asset=excluded.asset",params![board,id]).map_err(err)?;
                 }
-                Destination::Canvas{board,x,center_y,width}=>{
+                Destination::Canvas{board,cluster,x,center_y,width}=>{
                     let reader=png::Decoder::new(Cursor::new(&thumb)).read_info().map_err(err)?;
                     let (w,h)=reader.info().size();
                     let y=center_y-width*h as f64/(2.0*w as f64);
@@ -241,6 +320,16 @@ impl Storage {
                     }
                     tx.execute("INSERT INTO placement(board,asset,x,y,width) VALUES(?1,?2,?3,?4,?5)",
                         params![board,id,x,y,width]).map_err(err)?;
+                    if cluster!=0 {
+                        let label:String=tx.query_row("SELECT label FROM empty_group WHERE board=?1 AND cluster=?2
+                            UNION ALL SELECT coalesce(s.label,'') FROM board_group g LEFT JOIN board_style s USING(board,item)
+                            WHERE g.board=?1 AND g.cluster=?2 LIMIT 1",params![board,cluster],|r|r.get(0)).map_err(err)?;
+                        tx.execute("DELETE FROM empty_group WHERE board=?1 AND cluster=?2",params![board,cluster]).map_err(err)?;
+                        tx.execute("INSERT INTO board_group(board,item,cluster) VALUES(?1,?2,?3)",params![board,id,cluster]).map_err(err)?;
+                        if !label.is_empty(){
+                            tx.execute("INSERT INTO board_style(board,item,label,style) VALUES(?1,?2,?3,0)",params![board,id,label]).map_err(err)?;
+                        }
+                    }
                 }
             }
             if target.exists() { return Err("Конфликт имён временного файла.".into()); }
@@ -304,7 +393,9 @@ fn validate_png(bytes: &[u8]) -> Result<()> {
 }
 
 #[tauri::command]
-fn snapshot(store: State<'_, Storage>) -> Result<Snapshot> { store.snapshot() }
+async fn snapshot(app:tauri::AppHandle) -> Result<Snapshot> {
+    tauri::async_runtime::spawn_blocking(move ||app.try_state::<Storage>().ok_or("Atlas is not ready")?.snapshot()).await.map_err(err)?
+}
 
 #[derive(Serialize)]
 struct Batch { added:usize, errors:Vec<String> }
@@ -320,7 +411,7 @@ async fn import_drop(app:tauri::AppHandle,request:tauri::ipc::Request<'_>)->Resu
     let dest=match header("x-target")? {
         "library"=>Destination::Library,
         "reference"=>Destination::Reference(board),
-        "canvas"=>Destination::Canvas{board,x:header("x-left")?.parse().map_err(err)?,
+        "canvas"=>Destination::Canvas{board,cluster:header("x-cluster")?.parse().map_err(err)?,x:header("x-left")?.parse().map_err(err)?,
             center_y:header("x-center")?.parse().map_err(err)?,width:header("x-width")?.parse().map_err(err)?},
         _=>return Err("Invalid drop".into()),
     };
@@ -350,8 +441,11 @@ async fn import_images(app: tauri::AppHandle, english: bool) -> Result<Option<Ba
 }
 
 #[tauri::command]
-async fn original(app:tauri::AppHandle,id:i64)->Result<tauri::ipc::Response>{
-    let bytes=tauri::async_runtime::spawn_blocking(move ||app.state::<Storage>().original(id)).await.map_err(err)??;
+async fn original(app:tauri::AppHandle,id:i64,board_detail:Option<bool>)->Result<tauri::ipc::Response>{
+    let bytes=tauri::async_runtime::spawn_blocking(move ||{
+        let data=app.state::<Storage>().original(id)?;
+        if board_detail.unwrap_or(false){thumbnail::board_detail(data)}else{Ok(data)}
+    }).await.map_err(err)??;
     Ok(tauri::ipc::Response::new(bytes))
 }
 
@@ -366,16 +460,16 @@ fn edit(store: State<'_, Storage>,asset:i64,name:String,tags:Option<String>,desc
 }
 
 #[tauri::command]
-fn delete_space(store:State<'_,Storage>, board:i64, title:String, brief:String, assets:Vec<i64>)->Result<()> {
-    let mut db=store.connection()?;
+fn delete_space(store:State<'_,Storage>,board:i64,title:String,brief:String,layout:Vec<BoardItem>,reference:Option<i64>)->Result<()> {
+    delete_checked(&mut store.connection()?,board,&title,&brief,&layout,reference)
+}
+
+fn delete_checked(db:&mut Connection,board:i64,title:&str,brief:&str,layout:&[BoardItem],reference:Option<i64>)->Result<()> {
     let tx=db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(err)?;
     let matches=tx.prepare("SELECT 1 FROM workspace WHERE id=?1 AND title=?2 AND brief=?3")
         .map_err(err)?.exists(params![board,title,brief]).map_err(err)?;
-    let mut stmt=tx.prepare("SELECT asset FROM placement WHERE board=?1 ORDER BY asset").map_err(err)?;
-    let current=stmt.query_map([board],|row|row.get::<_,i64>(0)).map_err(err)?
-        .collect::<std::result::Result<Vec<_>,_>>().map_err(err)?;
-    drop(stmt);
-    if !matches || current!=assets {
+    let cover:Option<i64>=tx.query_row("SELECT (SELECT asset FROM brief_reference WHERE board=?1)",[board],|r|r.get(0)).map_err(err)?;
+    if !matches || cover!=reference || !layouts_match(&read_layout(&tx,Some(board))?,layout) {
         return Err("Пространство изменилось. Откройте карту заново.".into());
     }
     tx.execute("DELETE FROM placement WHERE board=?1",[board]).map_err(err)?;
@@ -384,11 +478,20 @@ fn delete_space(store:State<'_,Storage>, board:i64, title:String, brief:String, 
 }
 
 #[tauri::command]
-fn create_space(store:State<'_,Storage>, title:String)->Result<i64> {
+fn create_space(store:State<'_,Storage>, title:String,emoji:String)->Result<i64> {
+    create_checked(&mut store.connection()?,&title,&emoji)
+}
+
+fn create_checked(db:&mut Connection,title:&str,emoji:&str)->Result<i64> {
+    if emoji.chars().count()>32{return Err("Некорректный эмодзи".into());}
     if title.trim().is_empty(){return Err("Укажи название пространства.".into());}
-    let db=store.connection()?;
-    db.execute("INSERT INTO workspace(title,brief) VALUES(?1,'')",[title.trim()]).map_err(err)?;
-    Ok(db.last_insert_rowid())
+    let tx=db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(err)?;
+    tx.execute("UPDATE space_sequence SET last_id=last_id+1",[]).map_err(err)?;
+    tx.execute("INSERT INTO workspace(id,title,brief) SELECT last_id,?1,'' FROM space_sequence",[title.trim()]).map_err(err)?;
+    let id=tx.last_insert_rowid();
+    tx.execute("INSERT INTO map_state(board,emoji) VALUES(?1,?2)",params![id,emoji]).map_err(err)?;
+    tx.commit().map_err(err)?;
+    Ok(id)
 }
 
 #[tauri::command]
@@ -483,8 +586,24 @@ fn save_workspace(store:State<'_,Storage>, board:i64, title:String, brief:String
     Ok(())
 }
 
+use std::sync::atomic::{AtomicBool,Ordering};
+#[tauri::command]
+fn guard_close(ready:State<'_,AtomicBool>){ready.store(true,Ordering::Release);}
+#[tauri::command]
+fn finish_close(window:tauri::WebviewWindow)->Result<()>{window.destroy().map_err(err)}
+
 fn main() {
     tauri::Builder::default()
+        .manage(AtomicBool::new(false))
+        .on_window_event(|window,event|{
+            if let tauri::WindowEvent::CloseRequested{api,..}=event {
+                if window.state::<AtomicBool>().load(Ordering::Acquire) {
+                    if let Some(web)=window.get_webview_window("main"){
+                        if web.eval("window.atlasClose?.()").is_ok(){api.prevent_close();}
+                    }
+                }
+            }
+        })
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let mut base=app.path().app_local_data_dir()?;
@@ -503,10 +622,46 @@ fn main() {
             if folder!="workspace" && !root.join("atlas.sqlite3").is_file() {
                 return Err("Восстановленная папка не найдена".into());
             }
+            #[cfg(windows)]
+            {
+                let lock=match workspace_lock(&root){
+                    Ok(lock)=>lock,
+                    Err(message)=>{
+                        if let Some(window)=app.get_webview_window("main"){let _=window.hide();}
+                        app.dialog().message(message).title("Atlas").show(|_|std::process::exit(1));
+                        return Ok(());
+                    }
+                };
+                app.manage(lock);
+            }
+            if folder!="workspace" {
+                if let Some(window)=app.get_webview_window("main"){let _=window.set_title(&format!("Atlas · {folder}"));}
+            }
             app.manage(Storage::open(root).map_err(std::io::Error::other)?);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![archive::archive,set_reference,save_workspace,snapshot,import_images,import_drop,original,preview,edit,save_layout,place,place_group,detach_group,detach,create_space,delete_space])
+        .invoke_handler(tauri::generate_handler![guard_close,finish_close,archive::archive,archive::backups,archive::open_recovered,save_map,set_reference,save_workspace,snapshot,import_images,import_drop,original,preview,edit,save_layout,place,place_group,detach_group,detach,create_space,delete_space])
         .run(tauri::generate_context!())
         .expect("Atlas Local could not start");
+}
+
+
+#[test]
+fn stale_deletion_preserves_notes_and_ids_are_not_reused(){
+    let root=PathBuf::from("target").join(format!("stale-{}",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let store=Storage::open(root.clone()).unwrap();
+    let mut first=store.connection().unwrap();
+    let id=create_checked(&mut first,"Board","").unwrap();
+    let mut other=store.connection().unwrap();
+    let note=BoardItem{board:id,asset:-1,x:0.,y:0.,width:100.,body:Some("Keep".into()),cluster:0,label:String::new(),style:0,frame:None};
+    write_layout(&mut other,id,&[],&[note.clone()],true).unwrap();
+    assert!(delete_checked(&mut first,id,"Board","",&[],None).is_err());
+    let saved=read_layout(&other,Some(id)).unwrap();
+    assert_eq!(saved,vec![note]);
+    delete_checked(&mut first,id,"Board","",&saved,None).unwrap();
+    let reopened=Storage::open(root).unwrap();
+    let next=create_checked(&mut reopened.connection().unwrap(),"Board","").unwrap();
+    assert!(next>id);
+    assert!(delete_checked(&mut other,id,"Board","",&[],None).is_err());
+    assert!(reopened.snapshot().unwrap().spaces.iter().any(|s|s.id==next));
 }

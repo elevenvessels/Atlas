@@ -1,5 +1,17 @@
 'use strict';
 const englishText={
+ 'Цветов':'Colors','Прозрачный пиксель':'Transparent pixel',
+ 'Палитра':'Palette','Высота':'Height','Привязать':'Link image','Отвязать':'Unlink',
+ 'Выберите изображение на доске':'Choose an image on the board',
+ 'Нет непрозрачных цветов':'No visible colors','Палитра добавлена':'Palette added',
+ 'Палитра без привязки':'Unlinked palette','Параметры палитры':'Palette settings',
+ 'Восстановленная папка не найдена':'Recovered folder not found','Некорректный эмодзи':'Invalid emoji',
+ 'Неизвестная база без версии.':'Unrecognized database without version information.',
+ 'Неизвестная версия данных':'Unsupported data version',
+ 'Отменить изменения?':'Discard changes?', 'Не сохранять':'Discard','Восстановить копию':'Restore backup',
+ 'Открыть копию?':'Open recovered workspace?', 'Открыть':'Open','Восстановить':'Restore','Нет резервных копий':'No backups available',
+ 'Черновик восстановлен':'Draft recovered','Не удалось записать черновик':'Could not save draft',
+ 'Закрыть с черновиком?':'Close with draft?', 'Закрыть без сохранения?':'Close without saving?', 'Закрыть Atlas':'Close Atlas',
  'Рука':'Hand','Рука · H или удерживайте пробел':'Hand · H or hold Space',
  'Скругление':'Corner radius',
  'Цвет группы':'Group color','По размеру содержимого':'Fit to contents','Цвет темы':'Theme color','Название и цвет группы':'Group name and color',
@@ -27,7 +39,7 @@ const englishText={
  'Материал':'Asset','Закрыть':'Close','Теги через запятую':'Tags separated by commas','Свет, обложка':'Lighting, cover','Описание':'Description','Сохранить для всех досок':'Save for all boards','Открываю локальное хранилище…':'Opening local storage…',
  'Не удалось показать файл: ':'Could not display file: ','На досках: ':'Boards: ','Пока без размещений':'Not on any boards','Изменения сохранены на всех досках.':'Changes saved on all boards.','Без тегов':'No tags','Найти на мудборде':'Locate on board','На мудборд':'Add to board','Найдено ':'Showing ',' из ':' of ','Нет совпадений. Измени запрос.':'No matches. Try another search.','Выбери одно или несколько изображений через «Импорт…».':'Select Import to add one or more images.','Импорт отменён.':'Import cancelled.','Добавлено: ':'Added: ',' Пропущено: ':' Skipped: ','Ошибка: ':'Error: ',
  'Есть несохранённые изменения':'Unsaved changes','Сохранено':'Saved','Бриф сохранён.':'Brief saved.','Восстановлено отдельно: ':'Restored separately: ','Копия сохранена: ':'Backup saved: ','Пространство · ':'Space · ','Править данные':'Edit details','Снять с доски':'Remove','Снято с доски. Материал остался в библиотеке.':'Removed from board. The asset is still in the library.','Изменить размер':'Resize','Перетащите изображение из библиотеки':'Add an image from the library on the left','Материал добавлен на мудборд.':'Asset added to the moodboard.','Положение и размер сохранены.':'Position and size saved.',
- 'Эмодзи сохранён только до закрытия окна.':'Emoji saved for this session only.','Тяните карточки для расстановки · Фон перемещает карту · Колесо меняет масштаб':'Drag cards to arrange · Shift + drag background to select · Shift + click to toggle','Карточки пересекаются. Выберите свободное место.':'Cards overlap. Choose an empty spot.','Позиция сохранена только до закрытия окна.':'Position saved for this session only.','Ошибка открытия: ':'Could not open storage: ',
+ 'Эмодзи сохранён только до закрытия окна.':'Emoji saved for this session only.','Тяните карточки для расстановки · Фон перемещает карту · Колесо меняет масштаб':'Drag cards to arrange · Drag the background to pan · Scroll to zoom','Карточки пересекаются. Выберите свободное место.':'Cards overlap. Choose an empty spot.','Позиция сохранена только до закрытия окна.':'Position saved for this session only.','Ошибка открытия: ':'Could not open storage: ',
  'Укажи название пространства.':'Enter a space name.','Нет готовых резервных копий.':'No completed backups found.','Изображение не найдено.':'Image not found.','Размещение не найдено.':'Placement not found.','Пространство не найдено.':'Space not found.','Недопустимый размер или положение.':'Invalid size or position.','Выбери обычный файл.':'Choose a regular file.','Файл не больше 20 МБ.':'Maximum file size is 20 MB.','Файл слишком большой.':'File too large.','Неизвестный формат изображения.':'Unknown image format.','Поддерживаются PNG, JPEG и WebP.':'Supported formats: PNG, JPEG and WebP.','Слишком большие размеры изображения.':'Image dimensions are too large.','Слишком большие размеры PNG.':'PNG dimensions are too large.','Файл не является читаемым PNG.':'Cannot read this PNG.','PNG повреждён или слишком велик.':'PNG is damaged or too large.','Неизвестный путь изображения.':'Unknown image path.','Название должно содержать от 1 до 100 символов.':'Name must contain 1 to 100 characters.','Слишком длинные теги или описание.':'Tags or description too long.','Ошибка копирования файла.':'File copy failed.','Нарушена целостность базы или неизвестна версия.':'Database integrity check failed or version unknown.','Недопустимый путь оригинала.':'Invalid source path.','Недопустимый путь':'Invalid path','Контрольные суммы копии не совпадают.':'Backup checksums do not match.','Конфликт имён временного файла.':'Temporary file name conflict.'
 };
 const preferences=document.querySelector('#settings');
@@ -35,7 +47,11 @@ const root=document.documentElement;
 const themes={amber:'Янтарь',blue:'Глубина',red:'Рубин',linen:'Лён',mist:'Туман',blush:'Пудра'};
 function readPref(key){try{return localStorage.getItem('atlas.'+key);}catch{return null;}}
 function writePref(key,value){try{localStorage.setItem('atlas.'+key,value);}catch{}}
-function tr(text){return root.lang==='en'?(englishText[text]??text):text;}
+function tr(text){
+ if(root.lang!=='en')return text;
+ if(/^Неизвестная версия данных [0-9]+$/.test(text))return text.replace('Неизвестная версия данных',englishText['Неизвестная версия данных']);
+ return englishText[text]??text;
+}
 const bindings=[];
 for(const el of document.querySelectorAll('body *,title,footer')){
  for(const node of el.childNodes){
@@ -106,6 +122,7 @@ document.querySelector('#language').onchange=e=>{
   for(const [selector,text] of [['.caption [data-icon=edit]','Править данные'],['.caption .remove','Снять с доски'],['#canvas .empty','Перетащите изображение из библиотеки']])
    document.querySelectorAll(selector).forEach(el=>{if(el.matches('button'))labelAction(el,text);else el.textContent=tr(text);});
   document.querySelectorAll('.handle').forEach(el=>el.title=tr('Изменить размер'));
+  refreshPaletteLabels();
   q('#dirty').textContent=dirty?tr('Есть несохранённые изменения'):'';
   show(tr('Пространство · ')+boardName(board));
  }

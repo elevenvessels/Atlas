@@ -1,7 +1,24 @@
 'use strict';
 const originalIcons=['🧭','🌿','🌊','🪐','🎨','🏔️','🌙','📷','💡','🪴'];
 const emojiCache=new Map();
-const emojiKey=id=>'atlas.emoji.v1.'+id;
+const mapSuffix=id=>model.profile?.split(/[\\/]/).pop()==='workspace'?id:model.profile+'.'+id;
+const emojiKey=id=>'atlas.emoji.v1.'+mapSuffix(id);
+const positionKey=id=>'atlas.map.v1.'+mapSuffix(id);
+const mapPositions=new Map();
+let mapWrites=Promise.resolve();
+function positionOf(id){
+ if(mapPositions.has(id))return mapPositions.get(id);
+ try{return JSON.parse(localStorage.getItem(positionKey(id)));}catch{return null;}
+}
+function persistMap(ids){
+ const items=ids.map(board=>{
+  const pos=positionOf(board);
+  const valid=Number.isFinite(pos?.x)&&Number.isFinite(pos?.y);
+  return {board,emoji:spaceEmoji(board),x:valid?pos.x:null,y:valid?pos.y:null};
+ });
+ mapWrites=mapWrites.catch(()=>{}).then(()=>invoke('save_map',{items}));
+ return mapWrites;
+}
 function spaceEmoji(id){
  if(!emojiCache.has(id)){
   let value=null;
@@ -33,7 +50,7 @@ const spaceMap=(()=>{
  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
  const hint=()=>tr('Тяните карточки для расстановки · Фон перемещает карту · Колесо меняет масштаб');
  let nodes=[],links=[],x=0,y=0,z=1,drag=null,opening=false,initialized=false;
- const key=id=>'atlas.map.v1.'+id;
+ const key=positionKey;
  function draw(){
   world.style.transform='translate('+x+'px,'+y+'px) scale('+z+')';
   q('#scale').textContent=Math.round(100*z)+'%';
@@ -156,16 +173,17 @@ const spaceMap=(()=>{
  q('#deleteSpace').onclick=async()=>{
   if(pending||!confirmDelete.open)return;
   const {id,title,brief}=targetSpace;
-  const assets=model.placements.filter(p=>p.board===id).map(p=>p.asset).sort((a,b)=>a-b);
   pending=true;confirmDelete.close();
   try{
-   await invoke('delete_space',{board:id,title,brief,assets});
+   const layout=[...model.placements,...model.notes,...model.empty_groups].filter(p=>p.board===id).sort(layoutOrder);
+   await mapWrites.catch(()=>{});
+   await invoke('delete_space',{board:id,title,brief,layout,reference:targetSpace.reference});
    model.spaces=model.spaces.filter(s=>s.id!==id);
    model.placements=model.placements.filter(p=>p.board!==id);
    if(board===id)board=model.spaces[0]?.id??0;
    boardHistory.delete(id);model.empty_groups=model.empty_groups.filter(p=>p.board!==id);model.notes=model.notes.filter(p=>p.board!==id);
-   cameras.delete(id);emojiCache.delete(id);
-   try{localStorage.removeItem(key(id));localStorage.removeItem(emojiKey(id));}catch{}
+   cameras.delete(id);emojiCache.delete(id);mapPositions.delete(id);
+   try{localStorage.removeItem(draftKey(id));localStorage.removeItem(key(id));localStorage.removeItem(emojiKey(id));}catch{}
    listSpaces();render();show(tr('Пространство удалено.'));
   }catch(e){show(tr('Ошибка: ')+tr(String(e)));}
   finally{pending=false;targetSpace=null;}
@@ -177,7 +195,7 @@ const spaceMap=(()=>{
   const positions=new Map();
   for(const s of model.spaces){
    try{
-    const pos=JSON.parse(localStorage.getItem(key(s.id)));
+    const pos=positionOf(s.id);
     if(Number.isFinite(pos?.x)&&Number.isFinite(pos?.y)&&(Math.abs(pos.x)>235||Math.abs(pos.y)>86))positions.set(s.id,pos);
    }catch{}
   }
@@ -250,7 +268,10 @@ const spaceMap=(()=>{
    if(n&&nodes.some(a=>a!==n&&Math.abs(n.x-a.x)<226&&Math.abs(n.y-a.y)<78)){
     n.x=old.x;n.y=old.y;place(n);show(tr('Карточки пересекаются. Выберите свободное место.'));return;
    }
-   if(n)try{connect();show(hint());localStorage.setItem(key(n.id),JSON.stringify({x:n.x,y:n.y}));}
+   if(n)try{connect();show(hint());
+    mapPositions.set(n.id,{x:n.x,y:n.y});
+    persistMap([n.id]).catch(e=>show(tr('Ошибка: ')+tr(String(e))));
+    localStorage.setItem(key(n.id),JSON.stringify({x:n.x,y:n.y}));}
    catch{show(tr('Позиция сохранена только до закрытия окна.'));}
   }else if(n){n.x=old.x;n.y=old.y;place(n);}
  }
@@ -267,9 +288,14 @@ const spaceMap=(()=>{
  return {show:home,hide,transition,hint};
 })();
 invoke('snapshot').then(data=>{
- model=data;board=data.spaces[0]?.id??0;
+ model=data;
+ for(const row of data.map_state){
+  emojiCache.set(row.board,row.emoji);mapPositions.set(row.board,row);
+ }
+ invoke('guard_close').catch(e=>show(tr(String(e))));
+ board=data.spaces[0]?.id??0;
  controls.forEach(el=>el.disabled=false);
  document.body.classList.add('arrival');
  spaceMap.show();
  setTimeout(()=>document.body.classList.remove('arrival'),950);
-},e=>show(tr('Ошибка открытия: ')+e));
+},e=>show(tr('Ошибка открытия: ')+tr(String(e))));

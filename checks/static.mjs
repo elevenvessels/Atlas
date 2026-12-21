@@ -43,7 +43,7 @@ assert.equal(config.app.windows[0].dragDropEnabled,false)
 const events={},sent=[]
 const surface=()=>({contains(el){return el===this},classList:{toggle(){}},getBoundingClientRect:()=>({left:10,top:15,width:900,height:600})})
 const canvas=surface(),referenceArea=surface(),noop=()=>{}
-const sandbox={
+const sandbox={libraryDestination:()=>({cluster:17}),
  document:{addEventListener:(name,fn)=>events[name]=fn,body:{classList:{contains:()=>false}}},
  window:{addEventListener:noop},pending:false,gesture:null,libraryDrag:null,model:{},board:7,
  canvas,referenceArea,cards:new Map(),search:{},q:s=>s==='dialog[open]'?null:{},camera:()=>({x:4,y:3,z:2}),
@@ -68,6 +68,7 @@ assert.deepEqual(sent.map(h=>h['x-target']),['reference','library'])
 assert.equal(Buffer.from(sent[0]['x-name'],'base64').toString(),'Север.png')
 canvas.hidden=false
 await send(canvas)
+assert.equal(sent[2]['x-cluster'],'17')
 assert.deepEqual(sent.slice(2).map(h=>h['x-target']),['canvas','canvas'])
 assert.equal(Number(sent[2]['x-left']),96.5)
 assert.equal(Number(sent[2]['x-center']),131)
@@ -345,7 +346,7 @@ for(const z of [.5,1,4]){
  assert.equal(inside(80,51)[0],null)
 }
 const handEvents={},handCamera={x:10,y:15,z:1}
-const panCtx={q:()=>({setAttribute:noop}),canvas:{classList:{toggle:noop},focus:noop,setPointerCapture:noop},window:{addEventListener:(type,fn)=>handEvents[type]=fn},pending:false,libraryDrag:null,gesture:null,groupTool:false,pickedIds:new Set([7]),camera:()=>handCamera,draw:noop}
+const panCtx={paletteTarget:null,q:()=>({setAttribute:noop}),canvas:{classList:{toggle:noop},focus:noop,setPointerCapture:noop},window:{addEventListener:(type,fn)=>handEvents[type]=fn},pending:false,libraryDrag:null,gesture:null,groupTool:false,pickedIds:new Set([7]),camera:()=>handCamera,draw:noop}
 const panApi=runInNewContext(js.slice(js.indexOf('const handTool='),js.indexOf('function toggleGroupTool('))+
  js.slice(js.indexOf('canvas.onpointerdown=e=>'),js.indexOf('const libraryButton='))+
  js.slice(js.indexOf('canvas.onpointermove=e=>'),js.indexOf('function toggleDragAlt('))+
@@ -387,3 +388,133 @@ for(const kind of ['image','note','group','empty']){
  assert.equal(position(),5)
 }
 console.log('PASS Alt fine movement, live modifier switching and snap restoration')
+
+const quality=runInNewContext(js.slice(js.indexOf('function qualityPlan'),js.indexOf('function scheduleQuality'))+';qualityPlan')
+const load=Array.from({length:200},(_,i)=>({item:i,edge:4000,distance:i}))
+const plan=quality(load.reverse())
+assert.equal(plan.size,18)
+assert.equal(plan.get(0),'full')
+assert.equal(plan.get(1),'full')
+assert.equal(plan.get(2),'medium')
+assert.equal(quality(load.map(c=>({...c,edge:210}))).size,0)
+console.log('PASS 200-card quality budget, distance priority and zoom-out')
+const storage=new Map(),writes=[]
+const draftCtx={localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+ model:{profile:'alpha',spaces:[{id:1,title:'old',brief:''}]},board:1,title:{value:'new'},brief:{value:'draft'},dirty:false,
+ setTimeout:noop,clearTimeout:noop,drawer:{inert:true},q:()=>({}),tr:x=>x,listSpaces:noop,tab:noop,
+ invoke:async(cmd,data)=>{assert.equal(cmd,'save_workspace');writes.push(data)}}
+const drafts=runInNewContext(js.slice(js.indexOf('function enter('),js.indexOf('const mainPane='))+
+ js.slice(js.indexOf('const draftKey='),js.indexOf('window.atlasClose='))+';({save,enter})',draftCtx)
+draftCtx.title.value=''
+draftCtx.brief.oninput()
+draftCtx.brief.value=''
+drafts.enter(1)
+assert.equal(draftCtx.title.value,'')
+assert.equal(draftCtx.brief.value,'draft')
+draftCtx.title.value='new'
+draftCtx.title.oninput()
+await drafts.save()
+assert.equal(writes.length,1)
+assert.equal(storage.size,0)
+draftCtx.brief.value='retain'
+draftCtx.brief.oninput()
+draftCtx.invoke=async()=>{throw Error('disk full')}
+await assert.rejects(drafts.save(),/disk full/)
+assert.equal(storage.size,1)
+draftCtx.model.profile='restored'
+drafts.enter(1)
+assert.equal(draftCtx.brief.value,'draft')
+console.log('PASS interrupted draft, blank title, failed write and restored workspace isolation')
+
+// Exercise the actual fit/zoom math without constructing a window.
+for(const dpi of [1,1.5]){
+ const cameraState={x:0,y:0,z:1}
+ const fixture={canvas:{clientWidth:1200/dpi,clientHeight:750/dpi},camera:()=>cameraState,gesture:null,
+  boardEmpties:()=>[],draw:noop,cards:new Map(load.map(({item})=>[item,{ratio:0.75,p:{x:item%20*420,y:Math.floor(item/20)*330,width:400}}]))}
+ const math=runInNewContext(clamp+js.slice(js.indexOf('function zoom('),js.indexOf("q('#fit').onclick"))+';({fit,zoom})',fixture)
+ math.fit()
+ const c=cameraState
+ for(const {p} of fixture.cards.values()){
+  assert(p.x*c.z+c.x>=0&&(p.x+p.width)*c.z+c.x<=fixture.canvas.clientWidth)
+  assert(p.y*c.z+c.y>=0&&(p.y+300)*c.z+c.y<=fixture.canvas.clientHeight)
+ }
+ const world=(200-c.x)/c.z
+ math.zoom(2,200,100)
+ assert(Math.abs((200-c.x)/c.z-world)<1e-8)
+}
+const settingsSource=read('settings.js')
+const translate=runInNewContext(settingsSource.split('const preferences=')[0]+
+ "const root={};"+settingsSource.slice(settingsSource.indexOf('function tr('),settingsSource.indexOf('const bindings='))+
+ ';(lang,text)=>{root.lang=lang;return tr(text)}')
+for(const [,label] of [...html.matchAll(/(?:>|(?:placeholder|aria-label|title)=")([^"<]*[а-яА-Я][^"<]*)(?=<|")/g),
+ ...code.matchAll(/tr\('([^']*[а-яА-Я][^']*)'/g)]){
+ if(label==='Русский')continue
+ assert.equal(translate('ru',label),label)
+ assert(!/[а-яА-Я]/.test(translate('en',label)),label)
+}
+const themeCSS=read('settings.css')
+function tokens(css){
+ return Object.fromEntries([...css.matchAll(/--([\w-]+):\s*(#[0-9a-f]{6}|white)(?=[;\s}]|$)/g)].map(([,k,v])=>[k,v]))
+}
+function luminance(hex){
+ const rgb=(hex==='white'?'ffffff':hex.slice(1)).match(/../g).map(s=>parseInt(s,16)/255)
+ const [r,g,b]=rgb.map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4)
+ return .2126*r+.7152*g+.0722*b
+}
+for(const theme of ['amber','blue','red','linen','mist','blush']){
+ const palette=tokens(read('atlas.css').split('}')[0])
+ for(const [,selector,body] of themeCSS.matchAll(/([^{}]+)\{([^{}]*)\}/g)){
+  if(selector.includes(':root,')||selector.includes('[data-theme='+theme+']'))Object.assign(palette,tokens(body))
+ }
+ for(const [fg,bg] of [['ink','panel'],['muted','panel'],['muted','bg'],['on','from'],['on','to'],['accent','panel']]){
+  const a=luminance(palette[fg]),b=luminance(palette[bg])
+  const ratio=(Math.max(a,b)+.05)/(Math.min(a,b)+.05)
+  assert(ratio>=4.5,theme+' '+fg+'/'+bg+' '+ratio)
+ }
+}
+console.log('PASS 200-item fit and zoom at 100/150%, RU/EN labels, six theme contrast palettes')
+
+const released=[],cleanup={paletteTarget:null,originals:new Map(),originalQueue:new Set(),nearby:new Set(),cards:new Map(),
+ URL:{revokeObjectURL:url=>released.push(url)},visibleCards:{disconnect:noop},cancelAnimationFrame:noop,fitFrame:0,
+ canvas:{},clearImages:noop,handLocked:false,releaseSpace:noop,clusterFrames:new Map(),toggleGroupTool:noop,pickedIds:new Set(),chosen:null}
+for(let i=0;i<200;i++){
+ const item={classList:{remove:noop}}
+ cleanup.cards.set(i,{item})
+ cleanup.nearby.add(item)
+ if(i<2)cleanup.originals.set(item,{src:'blob:'+i,remove:noop,removeAttribute:noop})
+ else cleanup.originalQueue.add(item)
+}
+runInNewContext(js.slice(js.indexOf('function releaseOriginal('),js.indexOf('async function originalURL('))+
+ js.slice(js.indexOf('function clearBoard('),js.indexOf('function paintBoard('))+';clearBoard()',cleanup)
+assert.deepEqual(released,['blob:0','blob:1'])
+for(const collection of [cleanup.cards,cleanup.nearby,cleanup.originalQueue,cleanup.originals])assert.equal(collection.size,0)
+console.log('PASS board exit releases detail URLs and queued cards')
+
+const stripJS=js.slice(js.indexOf('function stripData('))
+const strips=runInNewContext(stripJS.slice(0,stripJS.indexOf('const paletteTool='))+';({stripData,stripBody,linkedStrips,followStrip,withoutSource})')
+const swatches={asset:-2,board:1,x:25,y:120,width:100,style:128,body:'8:20:15:#FFBB66:#1166BB',cluster:0}
+assert.equal(strips.stripBody(strips.stripData(swatches)),swatches.body)
+const sourceMove={p:{asset:8,x:50,y:20,width:200},start:{asset:8,x:25,y:10,width:100}}
+const follower=strips.linkedStrips([sourceMove],[{p:{...swatches}}])[0]
+strips.followStrip(follower)
+assert.deepEqual([follower.p.x,follower.p.y,follower.p.width],[50,240,200])
+assert.equal(strips.linkedStrips([sourceMove,follower],[{p:swatches}]).length,0)
+const detached=strips.withoutSource(swatches,new Set([8]))
+assert.equal(detached.body,'0:20:15:#FFBB66:#1166BB')
+const delta=historyTest.changesBetween([swatches],[detached])
+assert.equal(historyTest.replayChanges([detached],delta,false)[0].body,swatches.body)
+assert.equal(historyTest.replayChanges([swatches],delta,true)[0].body,detached.body)
+console.log('PASS palette link, movement, scaling, unlink and undo/redo')
+
+const swatchMath=runInNewContext(js.slice(js.indexOf('function resizeSwatches('),js.indexOf('const stripCount='))+';({moveSwatch,resizeSwatches})')
+const paletteEdit=['#010203','#112233','#ABCDEF'],reserve=[]
+swatchMath.moveSwatch(paletteEdit,2,0)
+assert.deepEqual(paletteEdit,['#ABCDEF','#010203','#112233'])
+swatchMath.resizeSwatches(paletteEdit,1,[],reserve)
+assert.deepEqual(paletteEdit,['#ABCDEF'])
+swatchMath.resizeSwatches(paletteEdit,4,['#ABCDEF','#DDAA00'],reserve)
+assert.deepEqual(paletteEdit,['#ABCDEF','#010203','#112233','#DDAA00'])
+swatchMath.resizeSwatches(paletteEdit,12,[],reserve)
+assert.equal(paletteEdit.length,12)
+assert.equal(strips.stripData({body:strips.stripBody({source:2,radius:12,height:15,colors:paletteEdit})}).colors.join(),paletteEdit.join())
+console.log('PASS palette count, reordering, manual color retention and 12-swatch persistence')

@@ -54,7 +54,13 @@ pub fn migrate(c: &mut Connection) -> Result<()> {
             PRAGMA user_version=4;").map_err(err)?;
     }
     // Optional relation: older v4 workspaces and backups need no data rewrite.
-    tx.execute_batch("CREATE TABLE IF NOT EXISTS group_frame(
+    tx.execute_batch("CREATE TABLE IF NOT EXISTS space_sequence(last_id INTEGER NOT NULL);
+        INSERT INTO space_sequence SELECT coalesce((SELECT max(id) FROM workspace),0) WHERE NOT EXISTS(SELECT 1 FROM space_sequence);
+        UPDATE space_sequence SET last_id=(SELECT max(id) FROM workspace) WHERE last_id<(SELECT max(id) FROM workspace);
+        CREATE TABLE IF NOT EXISTS map_state(
+        board INTEGER PRIMARY KEY REFERENCES workspace(id) ON DELETE CASCADE,
+        emoji TEXT NOT NULL, x REAL, y REAL);
+        CREATE TABLE IF NOT EXISTS group_frame(
         board INTEGER NOT NULL REFERENCES workspace(id) ON DELETE CASCADE,
         cluster INTEGER NOT NULL, color INTEGER NOT NULL, x REAL NOT NULL, y REAL NOT NULL,
         width REAL NOT NULL, height REAL NOT NULL, PRIMARY KEY(board,cluster));
@@ -85,11 +91,24 @@ pub fn migrate(c: &mut Connection) -> Result<()> {
 
 pub fn numeric(s:&str)->bool { !s.is_empty() && s.bytes().all(|b|b.is_ascii_digit()) }
 
-fn folder(base:&Path, prefix:&str) -> Result<(PathBuf,PathBuf)> {
+// Only remove the unique staging directory created by this operation.
+struct Staging(PathBuf);
+impl Drop for Staging {
+    fn drop(&mut self){
+        if self.0.extension().is_some_and(|ext|ext=="partial") {let _=fs::remove_dir_all(&self.0);}
+    }
+}
+impl std::ops::Deref for Staging {
+    type Target=PathBuf;
+    fn deref(&self)->&PathBuf {&self.0}
+}
+
+fn folder(base:&Path, prefix:&str) -> Result<(Staging,PathBuf)> {
     let stamp=SystemTime::now().duration_since(UNIX_EPOCH).map_err(err)?.as_nanos();
     let dest=base.join(format!("{prefix}-{stamp}"));
     let stage=dest.with_extension("partial");
     fs::create_dir(&stage).map_err(err)?;
+    let stage=Staging(stage);
     fs::create_dir(stage.join("assets")).map_err(err)?;
     Ok((stage,dest))
 }
@@ -106,13 +125,21 @@ fn digest(path:&Path) -> Result<String> {
     Ok(hash.finalize().iter().map(|b|format!("{b:02x}")).collect())
 }
 
-fn copy_checked(src:&Path, dst:&Path) -> Result<()> {
+fn copy_checked(src:&Path, dst:&Path) -> Result<String> {
     let mut input=fs::File::open(src).map_err(err)?;
     let mut output=fs::File::create_new(dst).map_err(err)?;
-    std::io::copy(&mut input,&mut output).map_err(err)?;
+    let mut hash=Sha256::new();
+    let mut buf=[0;65536];
+    loop {
+        let n=input.read(&mut buf).map_err(err)?;
+        if n==0 {break;}
+        output.write_all(&buf[..n]).map_err(err)?;
+        hash.update(&buf[..n]);
+    }
     output.sync_all().map_err(err)?;
-    if digest(src)?!=digest(dst)? {return Err("Ошибка копирования файла.".into());}
-    Ok(())
+    let checked=digest(dst)?;
+    if hash.finalize().iter().map(|b|format!("{b:02x}")).collect::<String>()!=checked {return Err("Ошибка копирования файла.".into());}
+    Ok(checked)
 }
 
 // The snapshot selects immutable asset names, even if a later import commits during copying.
@@ -133,8 +160,8 @@ fn collect(src:&Path, stage:&Path) -> Result<String> {
         let file=item.map_err(err)?;
         if !valid_file(&file) {return Err("Недопустимый путь оригинала.".into());}
         let target=stage.join("assets").join(&file);
-        copy_checked(&src.join("assets").join(&file),&target)?;
-        manifest.push_str(&format!("{}  assets/{file}\n",digest(&target)?));
+        let checked=copy_checked(&src.join("assets").join(&file),&target)?;
+        manifest.push_str(&format!("{}  assets/{file}\n",checked));
     }
     Ok(manifest)
 }
@@ -150,29 +177,53 @@ impl Storage {
         f.write_all(manifest.as_bytes()).map_err(err)?;
         f.sync_all().map_err(err)?;
         drop(f);
-        fs::rename(stage,&dest).map_err(err)?;
+        fs::rename(&stage.0,&dest).map_err(err)?;
         Ok(dest.display().to_string())
     }
-    fn restore(&self)->Result<String>{
-        let src=fs::read_dir(self.base()).map_err(err)?.filter_map(|e|e.ok())
-            .filter_map(|e| e.file_name().to_str()?.strip_prefix("backup-")?.parse::<u128>().ok())
-            .max().map(|n|self.base().join(format!("backup-{n}"))).ok_or("Нет готовых резервных копий.")?;
+    fn list_backups(&self)->Result<Vec<String>> {
+        let mut ids:Vec<u128>=fs::read_dir(self.base()).map_err(err)?.flatten()
+            .filter(|e|e.file_type().is_ok_and(|t|t.is_dir()))
+            .filter_map(|e|e.file_name().to_str()?.strip_prefix("backup-")?.parse().ok()).collect();
+        ids.sort_unstable_by(|a,b|b.cmp(a));
+        Ok(ids.into_iter().map(|n|n.to_string()).collect())
+    }
+    #[cfg(test)]
+    fn restore(&self)->Result<String>{self.restore_from(None)}
+    fn restore_from(&self,choice:Option<String>)->Result<String>{
+        let available=self.list_backups()?;
+        let id=choice.or_else(||available.first().cloned()).filter(|v|available.contains(v))
+            .ok_or("Нет готовых резервных копий.")?;
+        let src=self.base().join(format!("backup-{id}"));
         let (stage,dest)=folder(self.base(),"restored")?;
         copy_checked(&src.join(DB),&stage.join(DB))?;
         let expected=fs::read_to_string(src.join("SHA256.txt")).map_err(err)?;
         if collect(&src,&stage)?!=expected {return Err("Контрольные суммы копии не совпадают.".into());}
         let workspace=Storage::open(stage.clone())?;
         workspace.snapshot()?;
-        fs::rename(stage,&dest).map_err(err)?;
+        fs::rename(&stage.0,&dest).map_err(err)?;
         Ok(dest.display().to_string())
     }
 }
 
 #[tauri::command]
-pub async fn archive(app:tauri::AppHandle, restore:bool)->Result<String>{
+pub fn backups(store:tauri::State<'_,Storage>)->Result<Vec<String>>{store.list_backups()}
+
+#[tauri::command]
+pub fn open_recovered(store:tauri::State<'_,Storage>,name:String)->Result<()> {
+    if !name.strip_prefix("restored-").is_some_and(numeric)||!store.base().join(&name).join(DB).is_file(){
+        return Err("Восстановленная папка не найдена".into());
+    }
+    let mut cmd=std::process::Command::new(std::env::current_exe().map_err(err)?);
+    for arg in std::env::args().skip(1).filter(|a|a.starts_with("--test=")){cmd.arg(arg);}
+    cmd.arg(format!("--open={name}")).spawn().map_err(err)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn archive(app:tauri::AppHandle, restore:bool,choice:Option<String>)->Result<String>{
     tauri::async_runtime::spawn_blocking(move || {
         let store=app.state::<Storage>();
-        if restore {store.restore()} else {store.backup()}
+        if restore {store.restore_from(choice)} else {store.backup()}
     }).await.map_err(err)?
 }
 
@@ -302,12 +353,14 @@ mod tests {
         let first=store.import_bytes(name,&bytes,Destination::Reference(1)).unwrap();
         assert!(store.import_bytes(name,b"invalid",Destination::Reference(1)).is_err());
         assert!(store.import_bytes(name,&bytes,Destination::Reference(999)).is_err());
-        assert!(store.import_bytes(name,&bytes,Destination::Canvas{board:1,x:0.,center_y:0.,width:0.}).is_err());
+        assert!(store.import_bytes(name,&bytes,Destination::Canvas{board:1,cluster:0,x:0.,center_y:0.,width:0.}).is_err());
         let snap=store.snapshot().unwrap();
         assert_eq!(snap.spaces[0].reference,Some(first));
         assert_eq!(snap.assets.len(),1);
         assert!(snap.placements.is_empty());
-        let second=store.import_bytes(name,&bytes,Destination::Canvas{board:1,x:-100.,center_y:80.,width:200.}).unwrap();
+        let empty=BoardItem{board:1,asset:0,x:0.,y:0.,width:0.,body:None,cluster:7,label:"Group".into(),style:0,frame:Some((-1,-100.,0.,400.,210.,12))};
+        apply_layout(&mut store.connection().unwrap(),1,&[],&[empty.clone()]).unwrap();
+        let second=store.import_bytes(name,&bytes,Destination::Canvas{board:1,cluster:7,x:-100.,center_y:80.,width:200.}).unwrap();
         assert_eq!(store.original(second).unwrap(),bytes);
         let third=store.import_bytes(name,&bytes,Destination::Reference(1)).unwrap();
         let snap=store.snapshot().unwrap();
@@ -317,6 +370,27 @@ mod tests {
         assert_eq!(snap.placements.len(),1);
         let p=&snap.placements[0];
         assert_eq!((p.asset,p.x,p.y,p.width),(second,-100.,30.,200.));
+        assert_eq!(p.label,"Group");
+        assert_eq!(p.frame,empty.frame);
+        assert!(snap.empty_groups.is_empty());
+        let strip=BoardItem{board:1,asset:-2,x:0.,y:100.,width:200.,cluster:0,label:String::new(),
+            style:128,frame:None,body:Some(format!("{second}:15:14:#443322:#FCBA78"))};
+        let mut db=store.connection().unwrap();
+        write_layout(&mut db,1,&[],&[strip.clone()],true).unwrap();
+        store.backup().unwrap();
+        let recovered=Storage::open(store.restore().unwrap().into()).unwrap();
+        assert_eq!(recovered.snapshot().unwrap().notes,vec![strip.clone()]);
+        write_layout(&mut db,1,&[strip],&[],true).unwrap();
+        assert!(valid_strip(&format!("2:10:14{}",":#123456".repeat(12))));
+        assert!(!valid_strip(&format!("2:10:14{}",":#123456".repeat(13))));
+        assert!(!valid_strip("2:0:0:#123456"));
+        assert!(!valid_strip("2:10:14:#FFFFFF:bad"));
+        let mut db=store.connection().unwrap();
+        let moved=BoardItem{x:23.,..p.clone()};
+        write_layout(&mut db,1,&[p.clone()],&[moved.clone()],true).unwrap();
+        assert!(write_layout(&mut db,1,&[p.clone()],&[],true).is_err());
+        write_layout(&mut db,1,&[moved],&[empty],true).unwrap();
+        assert_eq!(store.snapshot().unwrap().assets.len(),3);
         let files=fs::read_dir(store.0.join("assets")).unwrap().collect::<Vec<_>>();
         assert_eq!(files.len(),3);
         for f in files {assert_eq!(fs::read(f.unwrap().path()).unwrap(),bytes);}
@@ -326,13 +400,76 @@ mod tests {
     fn damaged_backup_is_not_published() {
         let base=PathBuf::from("target").join(format!("test-{}",SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         let store=Storage::open(base.join("workspace")).unwrap();
+        store_map(&mut store.connection().unwrap(),vec![MapState{board:1,emoji:"🌊".into(),x:Some(300.),y:Some(0.)}]).unwrap();
         let asset=store.0.join("assets/1.png");
         fs::write(&asset,b"original").unwrap();
         store.connection().unwrap().execute("INSERT INTO asset(id,name,file) VALUES(1,'sample','1.png')",[]).unwrap();
+        store.backup().unwrap();
+        let good=store.list_backups().unwrap().remove(0);
         let backup=PathBuf::from(store.backup().unwrap());
         fs::write(backup.join("assets/1.png"),b"damaged").unwrap();
         assert!(store.restore().unwrap_err().contains("суммы"));
         assert_eq!(fs::read(asset).unwrap(),b"original");
-        assert!(!fs::read_dir(base).unwrap().flatten().any(|e|e.file_name().to_string_lossy().starts_with("restored-") && e.path().extension().is_none()));
+        assert!(!fs::read_dir(&base).unwrap().flatten().any(|e|e.file_name().to_string_lossy().starts_with("restored-")));
+        let restored=Storage::open(store.restore_from(Some(good)).unwrap().into()).unwrap();
+        let map=restored.snapshot().unwrap().map_state;
+        assert_eq!(map[0].emoji,"🌊");
+        assert_eq!(map[0].x,Some(300.));
+    }
+
+    #[test]
+    fn full_database_rolls_back_board_change(){
+        let mut db=Connection::open_in_memory().unwrap();
+        migrate(&mut db).unwrap();
+        let pages:i64=db.query_row("PRAGMA page_count",[],|r|r.get(0)).unwrap();
+        db.pragma_update(None,"max_page_count",pages).unwrap();
+        let rows:Vec<_>=(1..=64).map(|id|BoardItem{board:1,asset:-id,x:0.,y:0.,width:100.,
+            body:Some("x".repeat(2000)),cluster:0,label:String::new(),style:0,frame:None}).collect();
+        let failure=write_layout(&mut db,1,&[],&rows,true).unwrap_err();
+        assert!(failure.contains("full"),"{failure}");
+        assert!(db.is_autocommit());
+        assert!(read_layout(&db,Some(1)).unwrap().is_empty());
+        db.pragma_update(None,"max_page_count",pages+100).unwrap();
+        write_layout(&mut db,1,&[],&rows[..1],true).unwrap();
+    }
+
+    #[test]
+    fn large_board_recovery_and_failed_backup_cleanup(){
+        let base=PathBuf::from("target").join(format!("large-{}",SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let store=Storage::open(base.join("workspace")).unwrap();
+        let mut data=Vec::new();
+        let mut encoder=png::Encoder::new(&mut data,4200,4000);
+        encoder.set_color(png::ColorType::Grayscale);
+        encoder.write_header().unwrap().write_image_data(&vec![128;4200*4000]).unwrap();
+        let detail=thumbnail::board_detail(data.clone()).unwrap();
+        let (w,h)=png::Decoder::new(Cursor::new(detail)).read_info().unwrap().info().size();
+        assert!(w*h<=4096*4096);
+        assert!(store.import_bytes(Path::new("broken.png"),&data[..50],Destination::Library).is_err());
+        let mut db=store.connection().unwrap();
+        let tx=db.transaction().unwrap();
+        for id in 1..=200 {
+            let file=format!("{id}.png");
+            fs::write(store.0.join("assets").join(&file),&data).unwrap();
+            tx.execute("INSERT INTO asset(id,name,file) VALUES(?1,'test',?2)",params![id,file]).unwrap();
+            tx.execute("INSERT INTO placement VALUES(1,?1,?2,0,200)",params![id,id*210]).unwrap();
+        }
+        tx.commit().unwrap();
+        let start=std::time::Instant::now();
+        let snapshot=store.snapshot().unwrap();
+        eprintln!("200-item SQLite snapshot {:?}",start.elapsed());
+        assert_eq!(snapshot.placements.len(),200);
+        let backup=store.backup().unwrap();
+        let missing=store.0.join("assets/200.png");
+        fs::rename(&missing,base.join("held.png")).unwrap();
+        assert!(store.backup().is_err());
+        assert!(Path::new(&backup).is_dir());
+        assert!(!fs::read_dir(&base).unwrap().flatten().any(|e|e.path().extension().is_some_and(|x|x=="partial")));
+        fs::rename(base.join("held.png"),missing).unwrap();
+        let recovered=Storage::open(store.restore().unwrap().into()).unwrap();
+        assert_eq!(recovered.snapshot().unwrap().placements,snapshot.placements);
+        for id in 1..=200 {
+            assert_eq!(store.original(id).unwrap(),data);
+            assert_eq!(recovered.original(id).unwrap(),data);
+        }
     }
 }

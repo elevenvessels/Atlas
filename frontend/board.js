@@ -14,6 +14,13 @@ function enter(id){
  const space=model.spaces.find(s=>s.id===board);
  title.value=space.title;brief.value=space.brief;
  dirty=false;q('#dirty').textContent='';
+ try{
+  const draft=JSON.parse(localStorage.getItem(draftKey(id)));
+  if(typeof draft?.title==='string'&&typeof draft.brief==='string'){
+   title.value=draft.title;brief.value=draft.brief;dirty=true;
+   q('#dirty').textContent=tr('Черновик восстановлен');
+  }
+ }catch{}
  listSpaces();tab(true);
 }
 const mainPane=q('main'),drawer=q('#drawer'),cover=q('#cover');
@@ -83,14 +90,59 @@ function tab(isBrief){
   paintBoard();canvas.focus({preventScroll:true});
  }
 }
-title.oninput=brief.oninput=()=>{dirty=true;q('#dirty').textContent=tr('Есть несохранённые изменения');};
-async function save(){
- if(!dirty)return;
- const data={board,title:title.value.trim(),brief:brief.value};
- await invoke('save_workspace',data);
- Object.assign(model.spaces.find(s=>s.id===board),{title:data.title,brief:data.brief});
- title.value=data.title;dirty=false;q('#dirty').textContent=tr('Сохранено');
- listSpaces();updateLibrary();
+const draftKey=id=>'atlas.draft.'+model.profile+'.'+id;
+let saving=Promise.resolve(),saveTimer,closing=false;
+function journal(){
+ try{
+  localStorage.setItem(draftKey(board),JSON.stringify({title:title.value,brief:brief.value}));
+  return true;
+ }catch{return false;}
+}
+title.oninput=brief.oninput=()=>{
+ dirty=true;q('#dirty').textContent=tr(journal()?'Есть несохранённые изменения':'Не удалось записать черновик');
+ clearTimeout(saveTimer);
+ if(title.value.trim())saveTimer=setTimeout(()=>save(true).catch(e=>show(tr('Ошибка: ')+tr(String(e)))),500);
+};
+function save(auto=false){
+ clearTimeout(saveTimer);
+ saving=saving.catch(()=>{}).then(async()=>{
+  if(!dirty)return;
+  const raw=title.value,data={board,title:raw.trim(),brief:brief.value};
+  await invoke('save_workspace',data);
+  Object.assign(model.spaces.find(s=>s.id===data.board),{title:data.title,brief:data.brief});
+  if(board===data.board&&title.value===raw&&brief.value===data.brief){
+   if(!auto)title.value=data.title;
+   dirty=false;q('#dirty').textContent=tr('Сохранено');
+   try{localStorage.removeItem(draftKey(board));}catch{}
+  }
+  listSpaces();if(!drawer.inert)updateLibrary();
+ });
+ return saving;
+}
+window.atlasClose=async()=>{
+ if(closing||q('#decision').open)return;
+ closing=true;
+ try{
+  while(pending)await new Promise(resolve=>setTimeout(resolve,50));
+  if((editorChanged()||noteDialog.open||labelDialog.open)&&!await decide('Отменить изменения?','Не сохранять'))return;
+  title.disabled=brief.disabled=true;
+  try{await save();await mapWrites;}
+  catch(e){
+   if(!await decide(dirty&&journal()?'Закрыть с черновиком?':'Закрыть без сохранения?','Закрыть Atlas',tr(String(e))))return;
+  }
+  await invoke('finish_close');
+ }catch(e){show(tr('Ошибка: ')+tr(String(e)));}
+ finally{closing=false;title.disabled=brief.disabled=false;}
+};
+async function recover(){
+ const ids=await invoke('backups');
+ if(!ids.length)return show(tr('Нет резервных копий'));
+ const options=ids.map(id=>new Option(new Date(Number(BigInt(id)/1000000n)).toLocaleString(document.documentElement.lang),id));
+ const choice=await decide('Восстановить копию','Восстановить','',options);
+ if(!choice)return;
+ const path=await invoke('archive',{restore:true,choice});
+ show(tr('Восстановлено отдельно: ')+path);
+ if(await decide('Открыть копию?','Открыть',path))await invoke('open_recovered',{name:path.split(/[\\/]/).pop()});
 }
 async function workspace(action){
  const next=Number(spaces.value);
@@ -98,21 +150,22 @@ async function workspace(action){
  if(pending||gesture||libraryDrag)return;
  pending=true;controls.forEach(el=>el.disabled=true);
  try{
-  if(action!=='restore')await save();
+  await save();
   if(action==='map')await spaceMap.transition(spaceMap.show);
   if(action==='switch')enter(next);
   if(action==='board')await spaceMap.transition(()=>tab(false),q('#boardTab'));
   if(action==='create'){
    const emoji=q('#emojiGrid [aria-pressed=true]')?.textContent??'';
-   const id=await invoke('create_space',{title:q('#newTitle').value});
-   rememberEmoji(id,emoji);
+   const id=await invoke('create_space',{emoji,title:q('#newTitle').value});
    model=await invoke('snapshot');creator.close();
+   rememberEmoji(id,emoji);
    await spaceMap.transition(()=>{spaceMap.hide();enter(id);});
   }
   if(action==='save')show(tr('Бриф сохранён.'));
-  if(action==='backup'||action==='restore'){
-   const path=await invoke('archive',{restore:action==='restore'});
-   show((action==='restore'?tr('Восстановлено отдельно: '):tr('Копия сохранена: '))+path);
+  if(action==='restore')await recover();
+  if(action==='backup'){
+   await persistMap(model.spaces.map(s=>s.id));
+   show(tr('Копия сохранена: ')+await invoke('archive',{restore:false}));
   }
   if(action==='switch'||action==='create')show(tr('Пространство · ')+boardName(board));
  }catch(e){show(tr('Ошибка: ')+tr(String(e)));if(creator.open)creator.close();}
@@ -171,8 +224,7 @@ function historyForBoard(){
  if(!boardHistory.has(board))boardHistory.set(board,{undo:[],redo:[]});
  return boardHistory.get(board);
 }
-function rememberChange(before,after){
- const changes=changesBetween(before,after);
+function rememberChange(before,after,changes=changesBetween(before,after)){
  if(!changes.length)return;
  const h=historyForBoard();
  h.undo.push(changes);h.redo.length=0;
@@ -181,11 +233,12 @@ function rememberChange(before,after){
 async function commitLayout(before,rows,history=false,message='Доска изменена',preserve=null){
  if(pending||gesture||libraryDrag)return false;
  const after=reconcileFrames(before,rows,preserve).sort(layoutOrder);
- if(!changesBetween(before,after).length)return false;
+ const changes=changesBetween(before,after);
+ if(!changes.length)return false;
  pending=true;
  try{
-  await invoke('save_layout',{board,before,after});
-  if(!history)rememberChange(before,after);
+  await invoke('save_layout',{board,delta:true,before:changes.map(c=>c.old).filter(Boolean),after:changes.map(c=>c.next).filter(Boolean)});
+  if(!history)rememberChange(before,after,changes);
   const libraryChanged=before.filter(p=>p.asset>0).length!==after.filter(p=>p.asset>0).length;
   model.empty_groups=(model.empty_groups||[]).filter(p=>p.board!==board).concat(after.filter(p=>p.asset===0));
   model.placements=model.placements.filter(p=>p.board!==board).concat(after.filter(p=>p.asset>0));
@@ -207,7 +260,7 @@ async function undoBoard(redo){
 }
 function removeBoardItems(ids){
  const before=boardLayout(),removed=new Set(ids);
- return commitLayout(before,before.filter(p=>!removed.has(p.asset)),false,'Доска изменена',clusterFrames);
+ return commitLayout(before,before.filter(p=>!removed.has(p.asset)).map(p=>p.style===128?withoutSource(p,removed):p),false,'Доска изменена',clusterFrames);
 }
 function changeGroup(split){
  if(!pickedIds.size||(!split&&pickedIds.size<2))return;
@@ -250,6 +303,7 @@ function refreshHand(){
  handTool.setAttribute('aria-pressed',String(on));
 }
 function toggleHand(){
+ if(paletteTarget!==null)paletteMode(null);
  if(gesture||libraryDrag)return;
  if(groupTool)toggleGroupTool(false);
  handLocked=!handLocked;refreshHand();
@@ -263,6 +317,7 @@ window.addEventListener('blur',()=>{
  releaseSpace();
 });
 function toggleGroupTool(on){
+ if(on&&paletteTarget!==null)paletteMode(null);
  if(on){handLocked=false;releaseSpace();}
  groupTool=on;canvas.classList.toggle('groupTool',on);
  groupAction.setAttribute('aria-pressed',String(on));
@@ -466,7 +521,7 @@ function openNote(existing,event){
  canvas.classList.add('writingNote');
  noteDialog.showModal();renderDraft();noteBody.focus();
 }
-q('#newNote').onclick=()=>{handLocked=false;releaseSpace();if(groupTool)toggleGroupTool(false);openNote();};
+q('#newNote').onclick=()=>{paletteMode(null);handLocked=false;releaseSpace();if(groupTool)toggleGroupTool(false);openNote();};
 q('#noteClose').onclick=()=>noteDialog.close();
 q('#noteRemove').onclick=async()=>{if(await removeBoardItems([noteDraft.asset]))noteDialog.close();};
 noteBody.onkeydown=e=>{
@@ -482,6 +537,227 @@ q('#noteForm').onsubmit=async e=>{
   noteDialog.close();select(note.asset);canvas.focus({preventScroll:true});
  }
 };
+// A palette uses a negative board ID and a dedicated style outside the note bitmask.
+function stripData(p){
+ const [source,radius,height,...colors]=p.body.split(':');
+ return {source:Number(source),radius:Number(radius),height:Number(height),colors};
+}
+function stripBody({source,radius,height,colors}){
+ return [source,radius,height,...colors].join(':');
+}
+function linkedStrips(items,entries){
+ const moving=new Map(items.map(item=>[item.p.asset,item])),links=[];
+ for(const {p} of entries){
+  if(p.style!==128||moving.has(p.asset))continue;
+  const parent=moving.get(stripData(p).source);
+  if(parent)links.push({p,start:{...p},parent});
+ }
+ return links;
+}
+function followStrip({p,start,parent}){
+ const k=parent.p.width/parent.start.width;
+ p.x=parent.p.x+(start.x-parent.start.x)*k;
+ p.y=parent.p.y+(start.y-parent.start.y)*k;
+ p.width=Math.min(8192,Math.max(32,start.width*k));
+}
+function withoutSource(p,ids){
+ if(p.style!==128)return p;
+ const data=stripData(p);
+ return ids.has(data.source)?{...p,body:stripBody({...data,source:0})}:p;
+}
+const paletteTool=q('#paletteTool'),paletteDialog=q('#paletteDialog'),radiusInput=q('#paletteRadius'),heightInput=q('#paletteHeight');
+let paletteTarget=null,editingStrip=null;
+function paletteMode(target){
+ paletteTarget=target;
+ const on=target!==null;
+ paletteTool.setAttribute('aria-pressed',String(on));
+ canvas.classList.toggle('paletteMode',on);
+ if(on){
+  handLocked=false;releaseSpace();if(groupTool)toggleGroupTool(false);
+  select(null);canvas.focus({preventScroll:true});
+  show(tr('Выберите изображение на доске'));
+ }else show('');
+}
+paletteTool.onclick=()=>{
+ if(!pending&&!gesture&&!libraryDrag)paletteMode(paletteTarget===null?0:null);
+};
+async function bindStrip(id){
+ const entry=cards.get(id);
+ if(!entry||id<=0)return;
+ const target=paletteTarget;
+ paletteMode(null);pending=true;
+ let colors;
+ try{
+  if(!entry.img.naturalWidth)await entry.img.decode();
+  colors=sampleColors(entry.img,target?stripData(cards.get(target).p).colors.length:6);
+  if(!colors.length){show(tr('Нет непрозрачных цветов'));return;}
+ }catch(e){show(tr('Не удалось показать файл: ')+String(e));return;}
+ finally{pending=false;}
+ const before=boardLayout(),src=entry.p;
+ const existing=target?cards.get(target)?.p:null;
+ if(target&&existing?.style!==128)return;
+ const data=existing?stripData(existing):{radius:15,height:14};
+ if(existing)resizeSwatches(colors,data.colors.length,sampleColors(entry.img,12),[]);
+ const asset=target||before.reduce((n,p)=>Math.min(n,p.asset-1),-1);
+ const strip={...(existing||{board,asset,x:src.x,y:src.y+src.width*entry.img.naturalHeight/entry.img.naturalWidth+12/camera().z,
+  width:src.width,cluster:0,label:'',frame:null}),style:128,body:stripBody({...data,source:id,colors})};
+ const after=existing?before.map(p=>p.asset===asset?strip:p):before.concat(strip);
+ if(await commitLayout(before,after,false,'Палитра добавлена'))select(asset);
+}
+function stripLabels(entry){
+ const {source}=stripData(entry.p);
+ entry.name.textContent=source?assetIndex.get(source)?.name||tr('Палитра'):tr('Палитра без привязки');
+ entry.name.title=entry.name.textContent;
+ labelAction(entry.edit,'Параметры палитры');labelAction(entry.remove,'Снять с доски');
+ for(const b of entry.row.children)b.setAttribute('aria-label',tr('Скопировать цвет ')+b.title);
+}
+function refreshPaletteLabels(){
+ for(const entry of cards.values())if(entry.p.style===128)stripLabels(entry);
+}
+function paintStrip(p){
+ let entry=cards.get(p.asset);
+ if(entry&&entry.p.style!==128){entry.item.remove();cards.delete(p.asset);entry=null;}
+ const data=stripData(p);
+ if(!entry){
+  const item=document.createElement('div'),caption=document.createElement('div'),handle=document.createElement('span');
+  const name=document.createElement('strong'),edit=button(''),remove=button('');
+  item.className='card colorStrip';item.dataset.asset=p.asset;caption.className='caption';handle.className='handle';
+  handle.title=tr('Изменить размер');edit.dataset.icon='edit';remove.dataset.icon='remove';remove.className='remove';
+  edit.onclick=()=>openStrip(p.asset);remove.onclick=()=>removeBoardItems([p.asset]);
+  caption.append(name,edit,remove);item.append(handle,caption);canvas.append(item);
+  entry={item,caption,name,edit,remove};cards.set(p.asset,entry);
+ }
+ if(entry.p?.body!==p.body){
+  entry.row?.remove();entry.row=swatchRow(data.colors);entry.item.prepend(entry.row);
+  entry.ratio=data.height/100;entry.radius=data.radius;
+ }
+ entry.p=p;stripLabels(entry);
+}
+function resizeSwatches(colors,count,candidates,reserve){
+ while(colors.length>count)reserve.push(colors.pop());
+ while(colors.length<count){
+  const next=reserve.pop()||candidates.find(hex=>!colors.includes(hex));
+  colors.push(next||colors.at(-1));
+ }
+}
+function moveSwatch(colors,from,to){
+ if(from!==to)colors.splice(to,0,colors.splice(from,1)[0]);
+}
+const stripCount=q('#stripCount'),stripSample=q('#paletteSample'),stripSource=q('#stripSource'),stripPicker=q('#stripPicker');
+let stripColors,stripOptions,stripReserve,stripIndex,stripSession,stripDrag;
+function stripDraft(){
+ return {...stripData(editingStrip),colors:stripColors,radius:+radiusInput.value,height:+heightInput.value};
+}
+function previewStrip(){
+ const data=stripDraft(),sample=stripSample;
+ const h=Math.max(32,sample.clientWidth*data.height/100);
+ sample.style.height=h+'px';
+ sample.firstChild.style.borderRadius=h*data.radius/100+'px';
+}
+function paintSwatches(){
+ const row=stripSample.firstChild;
+ for(let i=0;i<stripColors.length;i++){
+  const b=row.children[i],hex=stripColors[i];
+  b.style.backgroundColor=hex;b.title=hex;b.setAttribute('aria-label',hex);
+  b.setAttribute('aria-pressed',String(i===stripIndex));
+ }
+ q('#stripHex').textContent=stripColors[stripIndex];
+ stripCount.value=stripColors.length;q('#stripTotal').textContent=stripColors.length;
+}
+function renderSwatches(){
+ const row=swatchRow(stripColors);
+ stripSample.replaceChildren(row);
+ Array.from(row.children).forEach((b,i)=>{
+  b.onclick=e=>{if(!e.detail){stripIndex=i;paintSwatches();}};
+  b.onkeydown=e=>{
+   if(!['ArrowLeft','ArrowRight'].includes(e.key))return;
+   e.preventDefault();
+   const next=clamp(i+(e.key==='ArrowRight'?1:-1),0,stripColors.length-1);
+   if(e.shiftKey)moveSwatch(stripColors,i,next);
+   stripIndex=next;paintSwatches();row.children[next].focus();
+  };
+ });
+ paintSwatches();previewStrip();
+}
+stripSample.onpointerdown=e=>{
+ if(e.button||stripDrag||!e.target.matches('button'))return;
+ e.preventDefault();
+ stripIndex=Array.from(stripSample.firstChild.children).indexOf(e.target);
+ stripDrag={id:e.pointerId,colors:[...stripColors],index:stripIndex};
+ stripSample.setPointerCapture(e.pointerId);
+ stripSample.firstChild.classList.add('sorting');paintSwatches();
+};
+stripSample.onpointermove=e=>{
+ if(stripDrag?.id!==e.pointerId)return;
+ const r=stripSample.getBoundingClientRect();
+ const next=clamp(Math.floor((e.clientX-r.left)*stripColors.length/r.width),0,stripColors.length-1);
+ if(next===stripIndex)return;
+ moveSwatch(stripColors,stripIndex,next);stripIndex=next;paintSwatches();
+};
+stripSample.onpointerup=stripSample.onlostpointercapture=stripSample.onpointercancel=e=>{
+ if(stripDrag?.id!==e.pointerId)return;
+ if(e.type==='pointerup')stripSample.onpointermove(e);
+ else{stripColors=stripDrag.colors;stripIndex=stripDrag.index;paintSwatches();}
+ stripDrag=null;stripSample.firstChild.classList.remove('sorting');
+};
+stripCount.oninput=()=>{
+ resizeSwatches(stripColors,+stripCount.value,stripOptions,stripReserve);
+ stripIndex=Math.min(stripIndex,stripColors.length-1);
+ renderSwatches();
+};
+function disposeStrip(){
+ stripSession?.picker?.dispose();stripSession=null;stripDrag=null;
+ stripSource.replaceChildren();stripSource.classList.remove('picking');
+}
+paletteDialog.addEventListener('close',()=>{if(!paletteDialog.open)disposeStrip();});
+paletteDialog.oncancel=e=>{if(stripSession?.picker?.cancel())e.preventDefault();};
+function openStrip(id){
+ if(pending||gesture)return;
+ disposeStrip();
+ editingStrip=cards.get(id).p;
+ const data=stripData(editingStrip),entry=cards.get(data.source);
+ stripColors=data.colors;stripReserve=[];stripIndex=0;
+ stripOptions=entry?.img?.naturalWidth?sampleColors(entry.img,12):[];
+ radiusInput.value=data.radius;heightInput.value=data.height;
+ q('#paletteDetach').hidden=!data.source;
+ stripSource.hidden=stripPicker.hidden=!entry;
+ const session=stripSession={};
+ const current=()=>paletteDialog.open&&stripSession===session;
+ if(entry){
+  const img=new Image();img.draggable=false;img.alt=entry.img.alt;
+  stripSource.append(img);initPicker(stripPicker);stripPicker.disabled=true;
+  const status=q('#stripPicked');
+  status.textContent=tr('Загрузка…');
+  session.picker=setupPicker({id:data.source},stripSource,img,stripPicker,status,current,null,hex=>{
+   stripColors[stripIndex]=hex;paintSwatches();
+  });
+  img.onload=()=>{
+   if(!current())return;
+   stripPicker.disabled=false;status.textContent='';
+   stripOptions=sampleColors(img,12);
+  };
+  img.onerror=()=>{if(current())status.textContent=tr('Не удалось показать файл: ')+img.alt;};
+  invoke('preview',{id:data.source,large:true}).then(url=>{
+   if(current())img.src=url;
+  },()=>{if(current())img.src=entry.img.src;});
+ }else q('#stripPicked').textContent=tr('Палитра без привязки');
+ paletteDialog.showModal();renderSwatches();
+}
+radiusInput.oninput=heightInput.oninput=previewStrip;
+q('#paletteCancel').onclick=()=>paletteDialog.close();
+async function saveStrip(unlink){
+ const before=boardLayout(),data=stripDraft();
+ if(unlink)data.source=0;
+ const body=stripBody(data);
+ if(body===editingStrip.body||await commitLayout(before,before.map(p=>p.asset===editingStrip.asset?{...p,body}:p))){
+  paletteDialog.close();return true;
+ }
+ return false;
+}
+q('#paletteBind').onclick=async()=>{if(await saveStrip(false))paletteMode(editingStrip.asset);};
+q('#paletteDetach').onclick=()=>saveStrip(true);
+q('#paletteForm').onsubmit=e=>{e.preventDefault();saveStrip(false);};
+
 function paintNote(p){
  let entry=cards.get(p.asset);
  if(!entry){
@@ -501,17 +777,23 @@ function paintNote(p){
 function draw(){
  const c=camera();
  if(!c||canvas.hidden)return;
+ scheduleQuality();
  q('#percent').textContent=Math.round(100*c.z)+'%';
  const step=24*c.z;
  canvas.style.backgroundSize=step+'px '+step+'px';
  canvas.style.backgroundPosition=c.x+'px '+c.y+'px';
  for(const [id,{item,p,caption}] of cards){
   const x=p.x*c.z+c.x;
-  item.style.left=x+'px';item.style.top=(p.y*c.z+c.y)+'px';
-  item.style.width=p.width*c.z+'px';
+  const view=cards.get(id),top=p.y*c.z+c.y,width=p.width*c.z;
+  if(view.left!==x){view.left=x;item.style.left=x+'px';}
+  if(view.top!==top){view.top=top;item.style.top=top+'px';}
+  if(view.width!==width){view.width=width;item.style.width=width+'px';}
   item.classList.toggle('chosen',pickedIds.has(id));
   item.classList.toggle('multi',pickedIds.size>1&&pickedIds.has(id));
-  if(id<0){
+  if(p.style===128){
+   item.style.height=width*view.ratio+'px';
+   view.row.style.borderRadius=width*view.ratio*view.radius/100+'px';
+  }else if(id<0){
    const note=cards.get(id);
    note.text.style.transform='scale('+(p.width*c.z/240)+')';
    item.style.height=(p.width*c.z*note.ratio)+'px';
@@ -523,7 +805,7 @@ function draw(){
    if(caption.hidden)continue;
    caption.style.left=(clamp(x,6,canvas.clientWidth-caption.offsetWidth-6)-x)+'px';
    const bottom=y+item.offsetHeight+13;
-   const top=bottom+caption.offsetHeight>canvas.clientHeight-12?y-caption.offsetHeight-12:bottom;
+   const top=(view.linked&&y>caption.offsetHeight+80)||bottom+caption.offsetHeight>canvas.clientHeight-12?y-caption.offsetHeight-12:bottom;
    caption.style.top=(clamp(top,64,canvas.clientHeight-caption.offsetHeight-8)-y)+'px';
   }
  }
@@ -619,7 +901,43 @@ function centerOnResize(){
 }
 new ResizeObserver(centerOnResize).observe(canvas);
 // Keep the low-resolution image for layout. Decode originals only near the viewport.
-const originals=new Map(),originalQueue=new Set();
+const originals=new Map(),originalQueue=new Set(),nearby=new Set();
+let qualityFrame=0,fitFrame=0;
+// The base preview is 288 px. Reserve two original slots and up to 64 MiB of 1024px RGBA previews.
+function qualityPlan(candidates){
+ const plan=new Map();
+ let full=2,medium=16;
+ candidates.sort((a,b)=>a.distance-b.distance);
+ for(const {item,edge} of candidates){
+  if(edge>1024&&full>0){plan.set(item,'full');full--;}
+  else if(edge>288&&medium>0){plan.set(item,'medium');medium--;}
+ }
+ return plan;
+}
+function scheduleQuality(){
+ if(qualityFrame)return;
+ qualityFrame=requestAnimationFrame(()=>{
+  qualityFrame=0;
+  const c=camera();
+  if(!c||canvas.hidden)return;
+  const candidates=[],cx=canvas.clientWidth/2,cy=canvas.clientHeight/2;
+  for(const item of nearby){
+   const entry=cards.get(Number(item.dataset.asset));
+   if(entry?.item!==item||!item.isConnected)continue;
+   const {p,ratio}=entry,w=p.width*c.z,h=w*ratio;
+   const x=p.x*c.z+c.x,y=p.y*c.z+c.y;
+   const distance=Math.hypot(Math.max(x-cx,cx-x-w,0),Math.max(y-cy,cy-y-h,0));
+   candidates.push({item,distance,edge:Math.max(w,h)*devicePixelRatio});
+  }
+  const plan=qualityPlan(candidates);
+  originalQueue.clear();
+  for(const [item,img] of originals)if(plan.get(item)!==img.level)releaseOriginal(item);
+  for(const [item,level] of plan)if(!originals.has(item)){
+   item.dataset.level=level;originalQueue.add(item);
+  }
+  pumpOriginals();
+ });
+}
 let decoding=0;
 function releaseOriginal(item){
  originalQueue.delete(item);
@@ -631,8 +949,8 @@ function releaseOriginal(item){
  image.removeAttribute('src');
  item.classList.remove('sharp');
 }
-async function originalURL(id){
- const data=await invoke('original',{id});
+async function originalURL(id,boardDetail=false){
+ const data=await invoke('original',{id,boardDetail});
  const type=data instanceof ArrayBuffer?new Uint8Array(data,0,1)[0]:data[0];
  const mime=type===137?'image/png':type===255?'image/jpeg':'image/webp';
  return URL.createObjectURL(new Blob([data],{type:mime}));
@@ -641,7 +959,9 @@ async function loadOriginal(item){
  const image=new Image();
  originals.set(item,image);
  try{
-  const url=await originalURL(Number(item.dataset.asset));
+  image.level=item.dataset.level;
+  const id=Number(item.dataset.asset);
+  const url=image.level==='full'?await originalURL(id,true):await invoke('preview',{id,large:true});
   if(originals.get(item)!==image){URL.revokeObjectURL(url);return;}
   image.src=url;
   image.className='original';image.alt='';image.draggable=false;
@@ -667,45 +987,54 @@ function pumpOriginals(){
 }
 const visibleCards=new IntersectionObserver(entries=>{
  for(const {target,isIntersecting} of entries){
-  if(isIntersecting&&target.isConnected)originalQueue.add(target);
-  else releaseOriginal(target);
+  if(isIntersecting&&target.isConnected)nearby.add(target);
+  else{nearby.delete(target);releaseOriginal(target);}
  }
- pumpOriginals();
+ scheduleQuality();
 },{root:canvas,rootMargin:'100px'});
 function clearBoard(){
+ if(paletteTarget!==null)paletteMode(null);
  handLocked=false;releaseSpace();
  clusterFrames.clear();toggleGroupTool(false);
  pickedIds.clear();chosen=null;
- visibleCards.disconnect();
+ visibleCards.disconnect();nearby.clear();cancelAnimationFrame(fitFrame);fitFrame=0;
  for(const {item} of cards.values())releaseOriginal(item);
  clearImages(canvas);cards.clear();
 }
 function paintBoard(){
  // Reuse already decoded originals when a new asset or edit refreshes the snapshot.
+ indexModel();
  const placements=boardLayout().filter(p=>p.asset);
  const present=new Set(placements.map(p=>p.asset));
  for(const [id,entry] of cards){
   if(present.has(id)&&entry.p.board===board)continue;
-  visibleCards.unobserve(entry.item);releaseOriginal(entry.item);
+  visibleCards.unobserve(entry.item);nearby.delete(entry.item);releaseOriginal(entry.item);
   clearImages(entry.item);entry.item.remove();cards.delete(id);
  }
  setPicked([...pickedIds].filter(id=>cards.has(id)));
  canvas.querySelector('.empty')?.remove();
+ const linkedImages=new Set(placements.filter(p=>p.style===128).map(p=>stripData(p).source));
  const initial=!camera();
  if(initial)cameras.set(board,{x:0,y:0,z:1});
  const current=camera();
  centerOnResize();
  for(const p of placements){
-  if(p.asset<0){paintNote(p);continue;}
-  const a=model.assets.find(a=>a.id===p.asset);
+  if(p.style===128){paintStrip(p);continue;}
+  if(p.asset<0){
+   const old=cards.get(p.asset);
+   if(old?.p.style===128){old.item.remove();cards.delete(p.asset);}
+   paintNote(p);continue;
+  }
+  const a=assetIndex.get(p.asset);
   const old=cards.get(p.asset);
   if(old){
-   old.p=p;old.change.onclick=()=>edit(a,true);
+   old.linked=linkedImages.has(p.asset);old.p=p;if(old.asset===a)continue;
+   old.asset=a;old.change.onclick=()=>edit(a,true);
    old.description.textContent=a.description.trim();
    old.name.title=old.name.textContent=old.img.alt=a.name;
    continue;
   }
-  const item=document.createElement('div');item.className='card';item.dataset.asset=p.asset;
+  const item=document.createElement('div');item.className='card';item.dataset.image='';item.dataset.asset=p.asset;
   const img=imageFor(a,true);img.alt=a.name;
   const caption=document.createElement('div');caption.className='caption';
   const name=document.createElement('strong');name.textContent=a.name;name.title=a.name;
@@ -717,13 +1046,17 @@ function paintBoard(){
   remove.onclick=()=>removeBoardItems([p.asset]);
   caption.append(copy,change,remove);
   const handle=document.createElement('span');handle.className='handle';handle.title=tr('Изменить размер');
-  const entry={item,p,caption,ratio:1,change,name,description,img};
+  const entry={linked:linkedImages.has(p.asset),asset:a,item,p,caption,ratio:1,change,name,description,img};
   cards.set(p.asset,entry);
   img.onload=()=>{
    if(cards.get(p.asset)!==entry)return;
    entry.ratio=img.naturalHeight/img.naturalWidth;
    visibleCards.observe(item);
-   if(initial&&current===camera()&&!gesture&&!current.touched&&cards.get(p.asset)===entry)fit();
+   if(initial&&current===camera()&&!gesture&&!current.touched){
+    if(!fitFrame)fitFrame=requestAnimationFrame(()=>{
+     fitFrame=0;if(current===camera()&&!gesture&&!current.touched)fit();
+    });
+   }
    else if(p.cluster||pickedIds.has(p.asset))draw();
   };
   item.append(img,handle,caption);canvas.append(item);
@@ -824,6 +1157,7 @@ canvas.ondblclick=e=>{
  const item=hit.closest('.card');
  if(!item){if(hit===canvas||hit.closest('.empty'))openNote(null,e);return;}
  if(!canvas.contains(item))return;
+ if(item.classList.contains('colorStrip')){openStrip(Number(item.dataset.asset));return;}
  if(item.classList.contains('boardNote')){openNote(cards.get(Number(item.dataset.asset)).p);return;}
  const asset=model.assets.find(a=>a.id===Number(item.dataset.asset));
  if(asset){
@@ -1135,6 +1469,12 @@ canvas.onpointerdown=e=>{
   gesture={pointer:e.pointerId,x:e.clientX,y:e.clientY,hand:true,base:[...pickedIds],start:{...c},items:[]};
   canvas.focus({preventScroll:true});canvas.setPointerCapture(e.pointerId);return;
  }
+ if(paletteTarget!==null){
+  e.preventDefault();
+  const id=Number(e.target.closest('.card')?.dataset.asset);
+  if(id>0)bindStrip(id);else paletteMode(null);
+  return;
+ }
  if(e.target.closest('.caption'))return;
  const edge=e.target.closest('.frameEdge');
  if(edge&&!groupTool){
@@ -1176,6 +1516,14 @@ canvas.onpointerdown=e=>{
   b:members?clusterFrames.get(movingId).world:bounds(entries),
   targets:members?frameTargets(clusterFrames,movingId,canvas.clientWidth,canvas.clientHeight):null,
   items:entries.map(({p})=>({p,start:{...p}}))};
+ if(gesture.items.length){
+  gesture.swatch=e.target.closest('.colorStrip .palette button');
+  gesture.followers=linkedStrips(gesture.items,cards.values());
+  if(gesture.followers.length&&!members){
+   const skip=new Set([...pickedIds,...gesture.followers.map(({p})=>p.asset)]);
+   gesture.targets=guideTargets(cards,skip,c,canvas.clientWidth,canvas.clientHeight);
+  }
+ }
  canvas.setPointerCapture(e.pointerId);
 };
 const libraryButton=q('#openLibrary');
@@ -1227,6 +1575,7 @@ canvas.onpointermove=e=>{
     p.frame=[color,x+(p.x-start.x),y+(p.y-start.y),w,h,start.frame[5]??19];
    }
   }
+  if(g.followers)g.followers.forEach(followStrip);
   markReturn(target);
  }
  draw();
@@ -1242,6 +1591,7 @@ function toggleDragAlt(e){
 window.addEventListener('keydown',toggleDragAlt);
 window.addEventListener('keyup',toggleDragAlt);
 function revertGroup(g){
+ for(const {p,start} of g.followers||[])Object.assign(p,start);
  for(const {p,start} of g.items)Object.assign(p,start);
  draw();
 }
@@ -1269,6 +1619,7 @@ canvas.onpointerup=async e=>{
   if(groupAction.classList.contains("splitGroup")||await changeGroup(false))renameGroup(cards.get(chosen)?.p.cluster);
   return;
  }
+ if(!g.moved&&g.swatch&&Math.hypot(e.clientX-g.x,e.clientY-g.y)<4)copySwatch(g.swatch);
  if(returnTarget(g,e)){
   revertGroup(g);
   await removeBoardItems(g.items.map(({p})=>p.asset));return;
@@ -1279,7 +1630,7 @@ canvas.onpointerup=async e=>{
  }
  if(g.moved&&!g.dropFrames)draw();
  if(!g.items.some(({p,start:s})=>p.x!==s.x||p.y!==s.y||p.width!==s.width||p.cluster!==s.cluster)){if(g.moved)draw();return;}
- const starts=new Map(g.items.map(({start})=>[start.asset,start]));
+ const starts=new Map(g.items.concat(g.followers||[]).map(({start})=>[start.asset,start]));
  let after=boardLayout();
  const before=after.map(p=>starts.get(p.asset)||p);
  const dest=g.destination;
@@ -1318,6 +1669,7 @@ document.addEventListener('keydown',e=>{
    e.preventDefault();removeBoardItems([...pickedIds]);return;
   }
  }
+ if(e.key==='Escape'&&paletteTarget!==null){paletteMode(null);return;}
  if(e.key==='Escape'){if(groupTool){cancel();toggleGroupTool(false);select(null);show('');}else if(libraryDrag)stopLibraryDrag();else if(!drawer.inert)library(false);else{cancel();select(null);}}
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();workspace('save');}
 });
@@ -1384,6 +1736,7 @@ async function importFiles(target,files,clientX,clientY){
      'x-name':btoa(String.fromCharCode(...new TextEncoder().encode(file.name)))
     };
     if(onBoard){
+     headers['x-cluster']=String(libraryDestination({clientX,clientY})?.cluster||0);
      const x=clientX+(clientX<rect.left+rect.width/2?1:-1)*32*(added%8);
      const y=clientY+(clientY<rect.top+rect.height/2?1:-1)*(24*(added%8)+48*Math.floor(added/8));
      const p=dropGeometry(x,y,rect,c,0);

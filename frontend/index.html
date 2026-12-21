@@ -19,6 +19,9 @@
 <p id="deleteNote">Бриф и мудборд будут удалены. Материалы останутся в библиотеке и на других досках.</p>
 <div class="row"><button id="keepSpace" autofocus>Отмена</button><button id="deleteSpace" data-icon>Удалить</button></div>
 </dialog>
+<dialog id="decision"><form method="dialog"><h2 id="question"></h2>
+<select id="copies" hidden></select><p id="detail"></p>
+<div class="row"><button value="cancel" autofocus>Отмена</button><button class="primary" id="accept" value="ok"></button></div></form></dialog>
 <dialog id="creator"><form autocomplete="off" id="create"><h2>Новое пространство</h2>
 <label>Название<input autocomplete="off" id="newTitle" required maxlength="100" autofocus></label>
 <div id="emojiGrid" role="group" aria-label="Эмодзи"></div>
@@ -39,6 +42,7 @@
 
 <button id="handTool" aria-label="Рука" aria-pressed="false" aria-keyshortcuts="H Space" title="Рука · H или удерживайте пробел"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 13V5.8a1.65 1.65 0 0 1 3.3 0V11 3.7a1.65 1.65 0 0 1 3.3 0V11 5a1.65 1.65 0 0 1 3.3 0v7-4a1.65 1.65 0 0 1 3.3 0v6a8 8 0 0 1-8 8c-3 0-5.3-1.6-7-4.1l-3.1-5a1.8 1.8 0 0 1 2.8-2.2Z"/></svg></button>
 <button id="newNote" data-icon title="Добавить заметку" aria-label="Добавить заметку"></button>
+<button id="paletteTool" aria-label="Палитра" title="Палитра" aria-pressed="false"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><rect x="3" y="3" width="6" height="18" rx="2"/><path d="M9 10l6-6 4 4L8 20M14 14h7v7H6"/><circle cx="6" cy="18" r=".6"/></svg></button>
 <button id="groupAction" data-icon title="Сгруппировать" aria-label="Сгруппировать" aria-pressed="false"></button>
 <div id="zoom"><button id="minus" aria-label="Отдалить" data-icon></button><output id="percent">100%</output>
 <button id="plus" aria-label="Приблизить" data-icon></button><button id="fit" data-icon title="Показать всё"><span>Показать всё</span></button></div></div>
@@ -57,6 +61,16 @@
 </div></section>
 <div id="canvas" tabindex="0" aria-label="Мудборд"></div>
 <p id="hint">Shift + протяжка по фону — рамка · Shift + клик — изменить выбор · Esc снимает выделение</p></section></main>
+<dialog id="paletteDialog" aria-labelledby="paletteHeading"><form method="dialog" id="paletteForm">
+<div class="row"><h2 id="paletteHeading">Палитра</h2><button type="button" id="paletteCancel" aria-label="Отмена">×</button></div>
+<div id="stripSource" hidden></div>
+<div class="row"><button id="stripPicker" type="button"></button><output id="stripPicked"></output><strong id="stripHex"></strong></div>
+<div id="paletteSample"></div>
+<label>Цветов<span id="stripScale"><input type="range" min="1" max="12" id="stripCount"><output id="stripTotal" for="stripCount"></output></span></label>
+<label>Скругление<input type="range" min="0" max="50" id="paletteRadius"></label>
+<label>Высота<input type="range" min="6" max="50" id="paletteHeight"></label>
+<div class="row"><button type="button" id="paletteBind">Привязать</button><button type="button" id="paletteDetach">Отвязать</button><button class="primary">Сохранить</button></div>
+</form></dialog>
 <dialog id="noteDialog" aria-label="Заметка"><form id="noteForm">
 <div class="noteBar">
 <button id="noteFill" type="button" title="Цвет заливки" aria-label="Цвет заливки"></button>
@@ -68,7 +82,7 @@
 <button id="noteClose" type="button" data-icon title="Отмена" aria-label="Отмена"></button>
 <button id="noteSave" data-icon title="Сохранить" aria-label="Сохранить"></button></div>
 <div id="noteColors" hidden></div>
-<textarea id="noteBody" autofocus required maxlength="2000" rows="2" aria-label="Текст заметки" placeholder="Текст заметки"></textarea>
+<textarea autocomplete="off" id="noteBody" autofocus required maxlength="2000" rows="2" aria-label="Текст заметки" placeholder="Текст заметки"></textarea>
 </form></dialog>
 <dialog id="labelDialog" aria-label="Название группы"><form id="labelForm">
 <input id="groupName" maxlength="80" autocomplete="off" autofocus placeholder="Название группы" aria-label="Название группы">
