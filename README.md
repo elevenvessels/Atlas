@@ -16,15 +16,25 @@ Atlas is a desktop workspace for designers, illustrators and art directors. Keep
 
 ## A first board
 
-Imagine you are designing an album cover called **Golden Hour**. You have a folder of landscape photos, a few architectural studies and a rough idea for the lighting.
+![Atlas map with six spaces linked by shared images](docs/atlas-spaces.png)
 
-1. **Create a space** on the map. Give it a name and, optionally, an emoji.
-2. **Set the direction.** Drop a hero image onto the brief and write a short description of the light, mood and composition.
-3. **Collect references.** Open the moodboard and drop PNG, JPEG or WebP files from Explorer, or paste an image from the clipboard. Atlas adds them to the shared library.
-4. **Try a layout.** Draw two group frames, *Light* and *Shapes*. Drag references into each one. Double-click empty space to add a note.
-5. **Sample a color.** Double-click an image, choose the eyedropper and click a pixel to copy its HEX value.
+The dotted lines connect spaces that share a library image. Here, **Golden Hour** shares a cover with **Record Sleeves** and a landscape with **Field Notes**.
 
-You can reuse the same library item in another space. Its name, tags and description are shared. Its position and size belong to each board.
+### Start with a brief
+
+Create a space on the map, give it a name and choose an optional emoji. Drop a reference onto the brief and write down what matters. For **Golden Hour**, the goal is a record sleeve that still reads at thumbnail size.
+
+![Golden Hour brief with a coastal sunset illustration and art direction for an EP cover](docs/atlas-brief.png)
+
+### Build the moodboard
+
+Drop PNG, JPEG or WebP files from Explorer, paste an image or drag one from the library. Group related references in frames and double-click empty space to add a note. Double-click an image to inspect it or sample a color with the eyedropper.
+
+![Golden Hour moodboard with a cover concept, color swatches, landscape studies and typography notes](docs/atlas-board.png)
+
+Choose **Palette** and click an image to extract up to six colors. The strip follows the image when you move or resize it. Click a swatch to copy its HEX value. Double-click the strip to set the color count (1–12), height and corner radius. Drag swatches to reorder them or use Shift + Left/Right. Select a swatch, choose the eyedropper and click the linked image to replace the color. Save to apply the changes.
+
+Reuse an image across spaces. Its name, tags and description are shared. Its position and size belong to each board.
 
 ## Canvas controls
 
@@ -71,9 +81,23 @@ Atlas copies imported files into its own workspace. On Windows the default locat
 └── assets\           Imported originals
 ~~~
 
-- **Backups** include the database and originals. Restore creates a separate folder so you can inspect the recovered workspace.
-- **Undo** keeps up to 100 board operations per space during the current session. Make a backup before trying a new build.
-- **Imports** accept PNG, JPEG and WebP files up to 20 MiB each. Large decoded images are also subject to a memory limit.
+### Back up and recover a workspace
+
+1. Save your brief and finish any open editors. Choose **Back up** in the header. Wait for the saved path in the status bar.
+2. Keep the entire `backup-<number>` folder together. It contains the database, imported originals and a checksum manifest. Atlas stores backups beside `workspace`. Copy a completed backup to another drive for protection against disk failure.
+3. Choose **Restore to a new folder** and select a backup by date. On a new PC, first copy the complete backup folder into `%LOCALAPPDATA%\local.afterlife.atlas.stage05\` beside `workspace`. Keep its original folder name.
+4. Choose **Restore**, then **Open**. Atlas checks the files and opens the recovered copy in a separate window. Check the title bar for `restored-<number>` before editing. If verification fails, keep the damaged copy and select an earlier backup.
+5. The usual shortcut still opens your original workspace. To reopen the same recovered copy later, run `.\Atlas.exe --open=restored-123` from the executable directory in PowerShell, replacing `restored-123` with the exact folder name shown after recovery.
+
+New backups include saved briefs, references, notes, group frames, emoji and map positions. Older backups may lack map details. Theme, language, local drafts and undo history stay outside the backup. A backup contains private images and text in readable form.
+
+### Alpha limits
+
+- Only one Atlas window can write to a given workspace. Close it before reopening that workspace. Avoid running older builds against the same folder.
+- Brief edits are saved after a short pause. An interrupted draft can reappear when you reopen the space on the same profile. A blank title needs a name before the brief can be saved.
+- Undo covers up to 100 board operations per space during the current session. Space deletion requires recovery from a previous backup.
+- Imports accept PNG, JPEG and WebP files up to 20 MiB each. Decoded image size is also limited. Board previews adapt to zoom. For pixel inspection, open the viewer. Atlas keeps the imported original intact.
+- Allow free space for a full copy of the database and originals for each backup or restore. Large-board performance, display scaling and first launch on a clean Windows installation still need desktop testing.
 
 ## Credits and license
 
