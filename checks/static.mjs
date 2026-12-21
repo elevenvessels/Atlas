@@ -43,17 +43,18 @@ assert.equal(config.app.windows[0].dragDropEnabled,false)
 const events={},sent=[]
 const surface=()=>({contains(el){return el===this},classList:{toggle(){}},getBoundingClientRect:()=>({left:10,top:15,width:900,height:600})})
 const canvas=surface(),referenceArea=surface(),noop=()=>{}
-const sandbox={libraryDestination:()=>({cluster:17}),
+const importFeedback=[]
+const sandbox={boardName:()=> 'Alpha',libraryDestination:()=>({cluster:17}),
  document:{addEventListener:(name,fn)=>events[name]=fn,body:{classList:{contains:()=>false}}},
  window:{addEventListener:noop},pending:false,gesture:null,libraryDrag:null,model:{},board:7,
  canvas,referenceArea,cards:new Map(),search:{},q:s=>s==='dialog[open]'?null:{},camera:()=>({x:4,y:3,z:2}),
- boardLayout:()=>[],rememberChange:noop,btoa,TextEncoder,tr:x=>x,show:noop,select:noop,update:noop,
+ boardLayout:()=>[],rememberChange:noop,btoa,TextEncoder,tr:x=>x,show:text=>importFeedback.push(text),select:noop,update:noop,
  invoke:async(cmd,data,options)=>{
   if(cmd==='snapshot')return {}
   assert.equal(cmd,'import_drop')
   if(!data.length)throw Error('invalid')
   sent.push(options.headers)
-  return sent.length
+  return {id:sent.length,reused:sent.length>1}
  }
 }
 runInNewContext(clamp+geometry+js.slice(js.indexOf('function fileTarget')),sandbox)
@@ -79,6 +80,7 @@ const paste=(files)=>events.paste({clipboardData:{files},preventDefault:noop})
 await paste([])
 assert.equal(sent.length,4)
 await paste([file('clipboard.png',40)])
+assert(importFeedback.some(s=>s.includes('Уже в библиотеке: 1')))
 assert.equal(sent[4]['x-target'],'canvas')
 assert.equal(Number(sent[4]['x-center']),148.5)
 canvas.hidden=true
@@ -474,7 +476,7 @@ for(const theme of ['amber','blue','red','linen','mist','blush']){
 }
 console.log('PASS 200-item fit and zoom at 100/150%, RU/EN labels, six theme contrast palettes')
 
-const released=[],cleanup={paletteTarget:null,originals:new Map(),originalQueue:new Set(),nearby:new Set(),cards:new Map(),
+const released=[],cleanup={selectedEmpty:0,paletteTarget:null,originals:new Map(),originalQueue:new Set(),nearby:new Set(),cards:new Map(),
  URL:{revokeObjectURL:url=>released.push(url)},visibleCards:{disconnect:noop},cancelAnimationFrame:noop,fitFrame:0,
  canvas:{},clearImages:noop,handLocked:false,releaseSpace:noop,clusterFrames:new Map(),toggleGroupTool:noop,pickedIds:new Set(),chosen:null}
 for(let i=0;i<200;i++){
@@ -518,3 +520,60 @@ swatchMath.resizeSwatches(paletteEdit,12,[],reserve)
 assert.equal(paletteEdit.length,12)
 assert.equal(strips.stripData({body:strips.stripBody({source:2,radius:12,height:15,colors:paletteEdit})}).colors.join(),paletteEdit.join())
 console.log('PASS palette count, reordering, manual color retention and 12-swatch persistence')
+
+const duplicateRows=runInNewContext(js.slice(js.indexOf('function copyRows('),js.indexOf('let selectedEmpty='))+';copyRows',
+ {itemKey:p=>p.asset||'frame-'+p.cluster,libraryId:p=>p.body?Number(p.body):p.asset,...strips})
+const sharedFrame=[-1,10,20,500,500,12]
+const mixedSource=[{asset:8,x:44,y:53,body:null},{...swatches},{asset:-1,x:80,y:71,body:'note'}]
+ .map(p=>({...p,frame:sharedFrame,cluster:7,label:'Shared',locked:true}))
+const clones=duplicateRows(mixedSource,new Set([8,-2,-1]),32)
+assert.equal(clones.length,3)
+assert.equal(clones[0].body,'8')
+assert.equal(clones[0].asset,2**40)
+assert.equal(strips.stripData(clones[1]).source,clones[0].asset)
+assert(clones.every(p=>p.cluster===8&&!p.locked&&p.frame[1]===42&&p.frame[2]===52))
+assert.equal(sharedFrame[1],10)
+assert.equal(duplicateRows(mixedSource,new Set([-1]),32)[0].cluster,0)
+const copyAgain=duplicateRows([...mixedSource,...clones],new Set([clones[0].asset]),32)[0]
+assert.equal(copyAgain.body,'8')
+assert.equal(copyAgain.asset,2**40+1)
+const emptyCopy=duplicateRows([{asset:0,cluster:4,x:0,y:0,frame:sharedFrame}],new Set(['frame-4']),8)[0]
+assert.equal(emptyCopy.cluster,5)
+assert.equal(emptyCopy.frame[1],18)
+assert.equal(emptyCopy.x,0)
+const lockBefore=api.boardLayout()
+const lockAfter=lockBefore.map(p=>({...p,locked:true}))
+assert(await api.commitLayout(lockBefore,lockAfter))
+assert.equal(await api.commitLayout(lockAfter,[]),false)
+assert.equal(await api.commitLayout(lockAfter,lockAfter.map(p=>({...p,x:p.x+1}))),false)
+assert(await api.commitLayout(lockAfter,lockAfter.map(p=>({...p,locked:false}))))
+console.log('PASS group copy, shared originals, palette remapping, empty frames and locking')
+
+const opacityValue=runInNewContext(settingsSource.slice(settingsSource.indexOf('function gridValueFor('),settingsSource.indexOf('function paintGrid('))+';gridValueFor')
+assert.deepEqual([null,'bad','0','24','150'].map(opacityValue),[12,12,0,24,100])
+let rafId=0,flightCallback,reduce=false
+const testCam={x:75,y:300,z:.25}
+const flightContext={camera:()=>testCam,canvas:{clientWidth:960,clientHeight:640},cards:new Map([[4,{p:{x:200,y:40,width:200},ratio:1}]]),
+ gesture:null,libraryDrag:null,document:{body:{classList:{contains:()=>false}}},performance:{now:()=>0},draw:noop,
+ matchMedia:()=>({matches:reduce}),requestAnimationFrame:cb=>{flightCallback=cb;return ++rafId},cancelAnimationFrame:()=>{flightCallback=null}}
+const flightTest=runInNewContext(clamp+js.slice(js.indexOf('function zoom('),js.indexOf("q('#fit').onclick"))+';({fit,zoom})',flightContext)
+flightTest.fit(4,true)
+flightCallback(120)
+assert(testCam.z>.25&&testCam.z<1)
+flightTest.zoom(1.2)
+assert.equal(flightCallback,null)
+flightTest.fit(4,true)
+flightCallback(350)
+assert.equal(testCam.z,1)
+assert.equal(testCam.x,180)
+assert.equal(testCam.flight,0)
+reduce=true;testCam.x=50;flightTest.fit(4,true)
+assert.equal(testCam.x,180)
+assert.equal(testCam.flight,0)
+console.log('PASS grid preferences, camera animation, interruption and reduced motion')
+
+const mapJS=read('map.js')
+const previewPosition=runInNewContext(clamp+mapJS.slice(mapJS.indexOf('function peekPosition('),mapJS.indexOf('const spaceMap='))+';peekPosition')
+const ownerRect={left:300,right:490,top:60,bottom:140},neighbor={left:320,right:460,top:180,bottom:245}
+assert.deepEqual([...previewPosition([[300,150],[300,-100],[500,20]],[ownerRect,neighbor],ownerRect,180,120,800,400)],[500,20])
+console.log('PASS map preview avoids owner and nearby nodes')

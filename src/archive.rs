@@ -54,7 +54,18 @@ pub fn migrate(c: &mut Connection) -> Result<()> {
             PRAGMA user_version=4;").map_err(err)?;
     }
     // Optional relation: older v4 workspaces and backups need no data rewrite.
-    tx.execute_batch("CREATE TABLE IF NOT EXISTS space_sequence(last_id INTEGER NOT NULL);
+    tx.execute_batch("CREATE TABLE IF NOT EXISTS asset_fingerprint(
+        asset INTEGER PRIMARY KEY REFERENCES asset(id) ON DELETE CASCADE,
+        digest BLOB NOT NULL);
+        CREATE INDEX IF NOT EXISTS by_digest ON asset_fingerprint(digest);
+        CREATE TABLE IF NOT EXISTS board_copy(
+        board INTEGER NOT NULL REFERENCES workspace(id) ON DELETE CASCADE,
+        item INTEGER NOT NULL, source INTEGER NOT NULL REFERENCES asset(id),
+        x REAL NOT NULL, y REAL NOT NULL, width REAL NOT NULL, PRIMARY KEY(board,item));
+        CREATE TABLE IF NOT EXISTS board_lock(
+        board INTEGER NOT NULL REFERENCES workspace(id) ON DELETE CASCADE,
+        item INTEGER NOT NULL, frame_id INTEGER NOT NULL, PRIMARY KEY(board,item,frame_id));
+        CREATE TABLE IF NOT EXISTS space_sequence(last_id INTEGER NOT NULL);
         INSERT INTO space_sequence SELECT coalesce((SELECT max(id) FROM workspace),0) WHERE NOT EXISTS(SELECT 1 FROM space_sequence);
         UPDATE space_sequence SET last_id=(SELECT max(id) FROM workspace) WHERE last_id<(SELECT max(id) FROM workspace);
         CREATE TABLE IF NOT EXISTS map_state(
@@ -296,7 +307,7 @@ mod tests {
         let base=PathBuf::from("target").join(format!("frames-{}",SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         let store=Storage::open(base.join("workspace")).unwrap();
         let mut db=store.connection().unwrap();
-        let empty=BoardItem{board:1,asset:0,x:0.,y:0.,width:0.,body:None,cluster:1,label:"Макеты".into(),style:0,frame:Some((0x9966ff,-90.,-60.,490.,310.,32))};
+        let empty=BoardItem{locked:false,board:1,asset:0,x:0.,y:0.,width:0.,body:None,cluster:1,label:"Макеты".into(),style:0,frame:Some((0x9966ff,-90.,-60.,490.,310.,32))};
         let second=BoardItem{cluster:2,label:"Вторая".into(),..empty.clone()};
         let two=vec![empty.clone(),second.clone()];
         apply_layout(&mut db,1,&[],&two).unwrap();
@@ -320,9 +331,10 @@ mod tests {
         let mut db=store.connection().unwrap();
         db.execute_batch("INSERT INTO asset(id,name,file) VALUES(3,'ref','3.png'); INSERT INTO workspace VALUES(2,'other','');").unwrap();
         fs::write(store.0.join("assets/3.png"),b"original").unwrap();
-        let note=BoardItem{board:1,asset:-1,x:1.,y:-20.,width:100.,body:Some("Текст".into()),cluster:1,label:"Макеты".into(),style:19,frame:Some((0x9966ff,-90.,-60.,490.,310.,32))};
+        let note=BoardItem{locked:false,board:1,asset:-1,x:1.,y:-20.,width:100.,body:Some("Текст".into()),cluster:1,label:"Макеты".into(),style:19,frame:Some((0x9966ff,-90.,-60.,490.,310.,32))};
         let image=BoardItem{asset:3,body:None,style:0,..note.clone()};
-        let rows=vec![note.clone(),image.clone()];
+        let copy=BoardItem{asset:COPY_BASE,body:Some("3".into()),locked:true,..image.clone()};
+        let rows=vec![note.clone(),image.clone(),copy.clone()];
         apply_layout(&mut db,1,&[],&rows).unwrap();
         assert!(apply_layout(&mut db,1,&[],&[]).is_err());
         let mut invalid=rows.clone();
@@ -337,7 +349,7 @@ mod tests {
         let restored=Storage::open(store.restore().unwrap().into()).unwrap();
         let snap=restored.snapshot().unwrap();
         assert_eq!(snap.notes,vec![note]);
-        assert_eq!(snap.placements,vec![image]);
+        assert_eq!(snap.placements,vec![image,copy]);
         assert!(read_layout(&restored.connection().unwrap(),Some(2)).unwrap().is_empty());
     }
 
@@ -350,7 +362,7 @@ mod tests {
         encoder.set_color(png::ColorType::Rgb);
         encoder.write_header().unwrap().write_image_data(&[70;24]).unwrap();
         let name=Path::new("Север.png");
-        let first=store.import_bytes(name,&bytes,Destination::Reference(1)).unwrap();
+        let first=store.import_bytes(name,&bytes,Destination::Reference(1)).unwrap().id;
         assert!(store.import_bytes(name,b"invalid",Destination::Reference(1)).is_err());
         assert!(store.import_bytes(name,&bytes,Destination::Reference(999)).is_err());
         assert!(store.import_bytes(name,&bytes,Destination::Canvas{board:1,cluster:0,x:0.,center_y:0.,width:0.}).is_err());
@@ -358,13 +370,15 @@ mod tests {
         assert_eq!(snap.spaces[0].reference,Some(first));
         assert_eq!(snap.assets.len(),1);
         assert!(snap.placements.is_empty());
-        let empty=BoardItem{board:1,asset:0,x:0.,y:0.,width:0.,body:None,cluster:7,label:"Group".into(),style:0,frame:Some((-1,-100.,0.,400.,210.,12))};
+        let empty=BoardItem{locked:false,board:1,asset:0,x:0.,y:0.,width:0.,body:None,cluster:7,label:"Group".into(),style:0,frame:Some((-1,-100.,0.,400.,210.,12))};
         apply_layout(&mut store.connection().unwrap(),1,&[],&[empty.clone()]).unwrap();
-        let second=store.import_bytes(name,&bytes,Destination::Canvas{board:1,cluster:7,x:-100.,center_y:80.,width:200.}).unwrap();
+        let second=store.import_bytes(name,&bytes,Destination::Canvas{board:1,cluster:7,x:-100.,center_y:80.,width:200.}).unwrap().id;
         assert_eq!(store.original(second).unwrap(),bytes);
-        let third=store.import_bytes(name,&bytes,Destination::Reference(1)).unwrap();
+        let third=store.import_bytes(name,&bytes,Destination::Reference(1)).unwrap().id;
         let snap=store.snapshot().unwrap();
-        assert_eq!(snap.assets.len(),3);
+        assert_eq!(first,second);
+        assert_eq!(second,third);
+        assert_eq!(snap.assets.len(),1);
         assert_eq!(snap.assets[0].name,"Север");
         assert_eq!(snap.spaces[0].reference,Some(third));
         assert_eq!(snap.placements.len(),1);
@@ -373,7 +387,18 @@ mod tests {
         assert_eq!(p.label,"Group");
         assert_eq!(p.frame,empty.frame);
         assert!(snap.empty_groups.is_empty());
-        let strip=BoardItem{board:1,asset:-2,x:0.,y:100.,width:200.,cluster:0,label:String::new(),
+        assert_eq!(store.library_info().unwrap().bytes,bytes.len() as u64);
+        store.connection().unwrap().execute("DELETE FROM asset_fingerprint",[]).unwrap();
+        let dup=store.import_bytes(Path::new("renamed.png"),&bytes,Destination::Library).unwrap();
+        assert!(dup.reused&&dup.id==first);
+        let copy=store.import_bytes(name,&bytes,Destination::Canvas{board:1,cluster:7,x:80.,center_y:80.,width:100.}).unwrap();
+        assert!(copy.reused&&copy.id>=COPY_BASE);
+        let snap=store.snapshot().unwrap();
+        assert_eq!(snap.placements.len(),2);
+        assert_eq!(snap.placements[1].body,Some(first.to_string()));
+        assert_eq!(snap.placements[1].label,"Group");
+        write_layout(&mut store.connection().unwrap(),1,&snap.placements[1..],&[],true).unwrap();
+        let strip=BoardItem{locked:false,board:1,asset:-2,x:0.,y:100.,width:200.,cluster:0,label:String::new(),
             style:128,frame:None,body:Some(format!("{second}:15:14:#443322:#FCBA78"))};
         let mut db=store.connection().unwrap();
         write_layout(&mut db,1,&[],&[strip.clone()],true).unwrap();
@@ -390,9 +415,9 @@ mod tests {
         write_layout(&mut db,1,&[p.clone()],&[moved.clone()],true).unwrap();
         assert!(write_layout(&mut db,1,&[p.clone()],&[],true).is_err());
         write_layout(&mut db,1,&[moved],&[empty],true).unwrap();
-        assert_eq!(store.snapshot().unwrap().assets.len(),3);
+        assert_eq!(store.snapshot().unwrap().assets.len(),1);
         let files=fs::read_dir(store.0.join("assets")).unwrap().collect::<Vec<_>>();
-        assert_eq!(files.len(),3);
+        assert_eq!(files.len(),1);
         for f in files {assert_eq!(fs::read(f.unwrap().path()).unwrap(),bytes);}
     }
 
@@ -423,7 +448,7 @@ mod tests {
         migrate(&mut db).unwrap();
         let pages:i64=db.query_row("PRAGMA page_count",[],|r|r.get(0)).unwrap();
         db.pragma_update(None,"max_page_count",pages).unwrap();
-        let rows:Vec<_>=(1..=64).map(|id|BoardItem{board:1,asset:-id,x:0.,y:0.,width:100.,
+        let rows:Vec<_>=(1..=64).map(|id|BoardItem{locked:false,board:1,asset:-id,x:0.,y:0.,width:100.,
             body:Some("x".repeat(2000)),cluster:0,label:String::new(),style:0,frame:None}).collect();
         let failure=write_layout(&mut db,1,&[],&rows,true).unwrap_err();
         assert!(failure.contains("full"),"{failure}");

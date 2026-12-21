@@ -1,5 +1,19 @@
 'use strict';
 const englishText={
+ 'Об Atlas':'About Atlas',
+ 'Оригиналы в библиотеке':'Library originals','Открыть папку данных':'Open data folder',
+ 'Уже в библиотеке: ':'Already in library: ','Недоступно файлов: ':'Unavailable files: ',
+ 'Добавьте первые изображения':'Add your first images',
+ 'Перетащите файл из проводника, вставьте через Ctrl + V или откройте библиотеку':'Drop a file, paste with Ctrl + V or open the library',
+ 'Импортировать':'Import images','Очистить поиск':'Clear search',
+ 'Видимость сетки':'Grid visibility','Изображений':'Images','Заметок':'Notes','Пустое пространство':'Empty space',
+ 'Горячие клавиши':'Keyboard shortcuts','Действия на доске':'Board actions','Переименовать':'Rename',
+ 'Дублировать':'Duplicate','Заблокировать':'Lock','Разблокировать':'Unlock','Выделение заблокировано':'Selection locked',
+ 'Приблизить выделение':'Zoom to selection','Без привязки':'Move without snapping','Выделить несколько':'Select multiple',
+ 'Перемещение по доске':'Pan canvas','Отменить действие':'Undo','Повторить действие':'Redo','Снять выделение':'Clear selection',
+ 'Открыть изображение':'Open image','Удалить с доски':'Remove from board','Удалить группу с содержимым':'Remove group and contents',
+ 'Сохранить бриф':'Save brief','Копия создана':'Copy created','Править заметку':'Edit note','Изменить группу':'Edit group',
+ 'Перетаскивание':'Drag','Клик':'Click','Удерживать пробел':'Hold Space',
  'Цветов':'Colors','Прозрачный пиксель':'Transparent pixel',
  'Палитра':'Palette','Высота':'Height','Привязать':'Link image','Отвязать':'Unlink',
  'Выберите изображение на доске':'Choose an image on the board',
@@ -110,16 +124,34 @@ for(const [id,name] of Object.entries(themes)){
  document.getElementById(['amber','blue','red'].includes(id)?'dark':'light').append(item);
 }
 language(readPref('language'));theme(readPref('theme'));
-document.querySelector('#settingsButton').onclick=()=>preferences.showModal();
+let storageInfo;
+function renderStorage(){
+ if(!storageInfo)return;
+ const {bytes,version,missing}=storageInfo;
+ const units=['B','KiB','MiB','GiB','TiB'];
+ const i=Math.min(units.length-1,Math.floor(Math.log(Math.max(1,bytes))/Math.log(1024)));
+ q('#atlasVersion').textContent='v'+version;
+ q('#librarySize').textContent=new Intl.NumberFormat(root.lang,{maximumFractionDigits:1}).format(bytes/1024**i)+' '+units[i];
+ q('#aboutStatus').textContent=missing?tr('Недоступно файлов: ')+missing:'';
+}
+document.querySelector('#settingsButton').onclick=async()=>{
+ preferences.showModal();
+ q('#aboutStatus').textContent='';q('#librarySize').textContent='…';
+ try{storageInfo=await invoke('library_info');renderStorage();}
+ catch(error){q('#aboutStatus').textContent=tr('Ошибка: ')+tr(String(error));}
+};
+for(const [id,cmd] of [['dataFolder','open_data'],['githubLink','open_repository']]){
+ document.getElementById(id).onclick=()=>invoke(cmd).catch(error=>q('#aboutStatus').textContent=tr('Ошибка: ')+tr(String(error)));
+}
 document.querySelector('#dismiss').onclick=()=>preferences.close();
 document.querySelector('#language').onchange=e=>{
- language(e.target.value);writePref('language',root.lang);
+ language(e.target.value);writePref('language',root.lang);renderStorage();
  const add=q('.node.add');
  if(add){add.title=tr('Новое пространство');add.querySelector('span').textContent=add.title;}
  if(document.body.classList.contains('home'))show(spaceMap.hint());
  else{
   updateLibrary();
-  for(const [selector,text] of [['.caption [data-icon=edit]','Править данные'],['.caption .remove','Снять с доски'],['#canvas .empty','Перетащите изображение из библиотеки']])
+  for(const [selector,text] of [['.caption [data-icon=edit]','Править данные'],['.caption .remove','Снять с доски'],['#canvas .empty','Перетащите файл из проводника, вставьте через Ctrl + V или откройте библиотеку']])
    document.querySelectorAll(selector).forEach(el=>{if(el.matches('button'))labelAction(el,text);else el.textContent=tr(text);});
   document.querySelectorAll('.handle').forEach(el=>el.title=tr('Изменить размер'));
   refreshPaletteLabels();
@@ -127,3 +159,18 @@ document.querySelector('#language').onchange=e=>{
   show(tr('Пространство · ')+boardName(board));
  }
 };
+
+const gridOpacity=document.querySelector('#gridOpacity');
+function gridValueFor(value){
+ const n=Number(value);
+ return value==null||value===''||!Number.isFinite(n)?12:Math.max(0,Math.min(100,Math.round(n)));
+}
+function paintGrid(value){
+ const n=gridValueFor(value);
+ gridOpacity.value=n;
+ document.querySelector('#gridValue').textContent=n+'%';
+ root.style.setProperty('--grid-opacity',n+'%');
+}
+paintGrid(readPref('gridOpacity'));
+gridOpacity.oninput=()=>paintGrid(gridOpacity.value);
+gridOpacity.onchange=()=>writePref('gridOpacity',gridOpacity.value);

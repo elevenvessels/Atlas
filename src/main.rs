@@ -6,6 +6,7 @@ use std::{fs, io::{Cursor, Read, Write}, path::{Path, PathBuf}, time::{SystemTim
 use base64::{engine::general_purpose::STANDARD, Engine};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::Serialize;
+use sha2::{Digest,Sha256};
 use tauri::{Manager, State};
 use tauri_plugin_dialog::DialogExt;
 
@@ -13,6 +14,26 @@ const MAX_FILE: u64 = 20 * 1024 * 1024;
 type Result<T> = std::result::Result<T, String>;
 fn err(e: impl std::fmt::Display) -> String { e.to_string() }
 struct Storage(PathBuf);
+
+#[derive(Serialize)]
+struct Imported { id:i64, reused:bool }
+#[derive(Serialize)]
+struct LibraryInfo { bytes:u64, missing:usize, version:&'static str }
+
+#[tauri::command]
+async fn library_info(app:tauri::AppHandle)->Result<LibraryInfo>{
+    tauri::async_runtime::spawn_blocking(move ||app.state::<Storage>().library_info()).await.map_err(err)?
+}
+#[tauri::command]
+fn open_data(store:State<'_,Storage>)->Result<()> {
+    std::process::Command::new("explorer.exe").arg(&store.0).spawn().map_err(err)?;
+    Ok(())
+}
+#[tauri::command]
+fn open_repository()->Result<()> {
+    std::process::Command::new("explorer.exe").arg("https://github.com/elevenvessels/Atlas").spawn().map_err(err)?;
+    Ok(())
+}
 
 #[cfg(windows)]
 fn workspace_lock(root:&Path)->Result<fs::File>{
@@ -74,26 +95,32 @@ struct Snapshot { profile:String, map_state:Vec<MapState>, empty_groups:Vec<Boar
 // Positive keys are assets, negative keys are notes. Zero denotes an empty frame keyed by cluster.
 #[derive(Serialize,serde::Deserialize,Debug,Clone,PartialEq)]
 struct BoardItem {
+    #[serde(default)] locked:bool,
     board:i64, asset:i64, x:f64, y:f64, width:f64, body:Option<String>, cluster:i64,
     #[serde(default)] label:String, #[serde(default)] style:i64,
     #[serde(default)] frame:Option<(i64,f64,f64,f64,f64,i64)>,
 }
 
+// Copies have their own positive canvas keys. Their body stores the shared library ID.
+const COPY_BASE:i64=1<<40;
 fn read_layout(db:&Connection, board:Option<i64>)->Result<Vec<BoardItem>> {
-    let sql="SELECT p.board,p.asset,p.x,p.y,p.width,p.body,coalesce(g.cluster,0),coalesce(s.label,''),coalesce(s.style,0),f.color,f.x,f.y,f.width,f.height,f.radius
+    let sql="SELECT p.board,p.asset,p.x,p.y,p.width,p.body,coalesce(g.cluster,0),coalesce(s.label,''),coalesce(s.style,0),f.color,f.x,f.y,f.width,f.height,f.radius,l.item IS NOT NULL
         FROM (SELECT board,asset,x,y,width,NULL AS body FROM placement WHERE ?1 IS NULL OR board=?1
+        UNION ALL SELECT board,item,x,y,width,cast(source as text) FROM board_copy WHERE ?1 IS NULL OR board=?1
         UNION ALL SELECT board,id,x,y,width,body FROM board_note WHERE ?1 IS NULL OR board=?1) p
+        LEFT JOIN board_lock l ON l.board=p.board AND l.item=p.asset AND l.frame_id=0
         LEFT JOIN board_group g ON g.board=p.board AND g.item=p.asset
         LEFT JOIN board_style s ON s.board=p.board AND s.item=p.asset
         LEFT JOIN group_frame f ON f.board=p.board AND f.cluster=g.cluster
-        UNION ALL SELECT e.board,0,0.,0.,0.,NULL,e.cluster,e.label,0,f.color,f.x,f.y,f.width,f.height,f.radius
+        UNION ALL SELECT e.board,0,0.,0.,0.,NULL,e.cluster,e.label,0,f.color,f.x,f.y,f.width,f.height,f.radius,l.item IS NOT NULL
         FROM empty_group e JOIN group_frame f USING(board,cluster)
+        LEFT JOIN board_lock l ON l.board=e.board AND l.item=0 AND l.frame_id=e.cluster
         WHERE ?1 IS NULL OR e.board=?1 ORDER BY 1,2,7";
     // A nullable OR predicate prevents indexed board lookups.
     let scoped;
     let query=if board.is_some(){scoped=sql.replace("?1 IS NULL OR ","");&scoped}else{sql};
     let mut stmt=db.prepare(query).map_err(err)?;
-    let rows=stmt.query_map([board],|r|Ok(BoardItem{board:r.get(0)?,asset:r.get(1)?,
+    let rows=stmt.query_map([board],|r|Ok(BoardItem{locked:r.get(15)?,board:r.get(0)?,asset:r.get(1)?,
         x:r.get(2)?,y:r.get(3)?,width:r.get(4)?,body:r.get(5)?,cluster:r.get(6)?,label:r.get(7)?,style:r.get(8)?,
         frame:match r.get::<_,Option<i64>>(9)? {
             Some(color)=>Some((color,r.get(10)?,r.get(11)?,r.get(12)?,r.get(13)?,r.get(14)?)),
@@ -122,7 +149,7 @@ fn valid_strip(body:&str)->bool {
 fn layouts_match(current:&[BoardItem],before:&[BoardItem])->bool{
     let close=|a:f64,b:f64|(a-b).abs()<=1e-12*a.abs().max(1.);
     current.len()==before.len() && current.iter().zip(before).all(|(a,b)|
-        a.board==b.board && a.asset==b.asset && a.cluster==b.cluster && a.body==b.body && a.style==b.style && a.label==b.label &&
+        a.locked==b.locked && a.board==b.board && a.asset==b.asset && a.cluster==b.cluster && a.body==b.body && a.style==b.style && a.label==b.label &&
         (match (a.frame,b.frame) {
             (Some((c,x,y,w,h,a)),Some((d,u,v,r,s,b)))=>a==b&&c==d&&close(x,u)&&close(y,v)&&close(w,r)&&close(h,s),
             (None,None)=>true,_=>false,
@@ -144,6 +171,14 @@ fn write_layout(db:&mut Connection,board:i64,before:&[BoardItem],after:&[BoardIt
         (expected.as_slice(),target.as_slice())
     }else{(before,after)};
     if !layouts_match(&current,before){return Err("Доска изменилась. Откройте её заново.".into());}
+    let previous:std::collections::HashSet<_>=current.iter().filter(|p|p.locked).map(key).collect();
+    let next:std::collections::HashSet<_>=after.iter().filter(|p|p.locked).map(key).collect();
+    for &(item,frame) in previous.difference(&next){
+        tx.execute("DELETE FROM board_lock WHERE board=?1 AND item=?2 AND frame_id=?3",params![board,item,frame]).map_err(err)?;
+    }
+    for &(item,frame) in next.difference(&previous){
+        tx.execute("INSERT INTO board_lock VALUES(?1,?2,?3)",params![board,item,frame]).map_err(err)?;
+    }
     let mut seen=std::collections::HashSet::new();
     let mut frames=std::collections::HashMap::new();
     let mut empty=std::collections::HashMap::new();
@@ -168,14 +203,20 @@ fn write_layout(db:&mut Connection,board:i64,before:&[BoardItem],after:&[BoardIt
         }
         if p.board!=board || !seen.insert(p.asset) || !p.x.is_finite() || !p.y.is_finite()
             || !(32.0..=8192.0).contains(&p.width) || p.asset==0 || p.cluster<0
-            || (p.asset<0)!=p.body.is_some() || p.label.chars().count()>80 || !(0..=128).contains(&p.style) || (p.style==128&&!valid_strip(p.body.as_deref().unwrap_or("")))
+            || (p.asset<0||p.asset>=COPY_BASE)!=p.body.is_some() || p.label.chars().count()>80 || !(0..=128).contains(&p.style) || (p.style==128&&!valid_strip(p.body.as_deref().unwrap_or("")))
             || (p.cluster==0&&!p.label.is_empty()) || (p.asset>0&&p.style!=0)
             || p.body.as_ref().is_some_and(|s|s.trim().is_empty()||s.chars().count()>2000) {
             return Err("Недопустимый размер или положение.".into());
         }
         let old=current.binary_search_by_key(&p.asset,|v|v.asset).ok().map(|i|&current[i]);
         if old==Some(p){continue;}
-        if let Some(text)=&p.body {
+        if p.asset>=COPY_BASE {
+            let source=p.body.as_deref().unwrap_or("").parse::<i64>().map_err(err)?;
+            if !(1..COPY_BASE).contains(&source)||p.asset>9007199254740991{return Err("Изображение не найдено.".into());}
+            tx.execute("INSERT INTO board_copy VALUES(?1,?2,?3,?4,?5,?6)
+                ON CONFLICT(board,item) DO UPDATE SET source=excluded.source,x=excluded.x,y=excluded.y,width=excluded.width",
+                params![board,p.asset,source,p.x,p.y,p.width]).map_err(err)?;
+        } else if let Some(text)=&p.body {
             tx.execute("INSERT INTO board_note(board,id,x,y,width,body) VALUES(?1,?2,?3,?4,?5,?6)
                 ON CONFLICT(board,id) DO UPDATE SET x=excluded.x,y=excluded.y,width=excluded.width,body=excluded.body",
                 params![board,p.asset,p.x,p.y,p.width,text]).map_err(err)?;
@@ -199,7 +240,8 @@ fn write_layout(db:&mut Connection,board:i64,before:&[BoardItem],after:&[BoardIt
         }
     }
     for p in current.iter().filter(|v|v.asset!=0&&!seen.contains(&v.asset)) {
-        let sql=if p.asset<0 {"DELETE FROM board_note WHERE board=?1 AND id=?2"}
+        let sql=if p.asset>=COPY_BASE {"DELETE FROM board_copy WHERE board=?1 AND item=?2"}
+            else if p.asset<0 {"DELETE FROM board_note WHERE board=?1 AND id=?2"}
             else {"DELETE FROM placement WHERE board=?1 AND asset=?2"};
         tx.execute(sql,params![board,p.asset]).map_err(err)?;
         tx.execute("DELETE FROM board_style WHERE board=?1 AND item=?2",params![board,p.asset]).map_err(err)?;
@@ -280,31 +322,86 @@ impl Storage {
         Ok(Snapshot{profile,map_state,spaces,assets,placements,notes,empty_groups})
     }
 
-    fn import(&self, source: &Path) -> Result<()> {
+    fn library_info(&self)->Result<LibraryInfo>{
+        let db=self.connection()?;
+        let mut query=db.prepare("SELECT file FROM asset").map_err(err)?;
+        let mut info=LibraryInfo{bytes:0,missing:0,version:env!("CARGO_PKG_VERSION")};
+        for row in query.query_map([],|r|r.get::<_,String>(0)).map_err(err)?{
+            let file=row.map_err(err)?;
+            if !valid_file(&file){return Err("Неизвестный путь изображения.".into());}
+            match fs::metadata(self.0.join("assets").join(file)){
+                Ok(m) if m.is_file()=>info.bytes+=m.len(),
+                _=>info.missing+=1,
+            }
+        }
+        Ok(info)
+    }
+
+    // Index legacy originals once. Never merge existing records or trust a stale digest alone.
+    fn index_originals(&self,db:&mut Connection)->Result<()>{
+        let mut query=db.prepare("SELECT id,file FROM asset LEFT JOIN asset_fingerprint ON asset.id=asset_fingerprint.asset WHERE digest IS NULL").map_err(err)?;
+        let files=query.query_map([],|r|Ok((r.get::<_,i64>(0)?,r.get::<_,String>(1)?))).map_err(err)?
+            .collect::<std::result::Result<Vec<_>,_>>().map_err(err)?;
+        drop(query);
+        for chunk in files.chunks(64){
+            let mut hashes=Vec::new();
+            for (id,file) in chunk{
+                if !valid_file(file){continue;}
+                let Ok(input)=fs::File::open(self.0.join("assets").join(file)) else{continue};
+                let mut bytes=Vec::new();
+                if input.take(MAX_FILE+1).read_to_end(&mut bytes).is_ok()&&bytes.len() as u64<=MAX_FILE{
+                    hashes.push((*id,Sha256::digest(&bytes)));
+                }
+            }
+            let tx=db.transaction().map_err(err)?;
+            for (id,hash) in hashes{
+                tx.execute("INSERT OR IGNORE INTO asset_fingerprint VALUES(?1,?2)",params![id,&hash[..]]).map_err(err)?;
+            }
+            tx.commit().map_err(err)?;
+        }
+        Ok(())
+    }
+
+    fn import(&self, source: &Path) -> Result<Imported> {
         let input = fs::File::open(source).map_err(err)?;
         if !input.metadata().map_err(err)?.is_file() { return Err("Выбери обычный файл.".into()); }
         let mut bytes = Vec::new();
         input.take(MAX_FILE + 1).read_to_end(&mut bytes).map_err(err)?;
-        self.import_bytes(source,&bytes,Destination::Library).map(|_|())
+        self.import_bytes(source,&bytes,Destination::Library)
     }
 
-    fn import_bytes(&self,source:&Path,bytes:&[u8],destination:Destination)->Result<i64> {
+    fn import_bytes(&self,source:&Path,bytes:&[u8],destination:Destination)->Result<Imported> {
         if bytes.len() as u64 > MAX_FILE { return Err("Файл не больше 20 МБ.".into()); }
+        static IMPORT:std::sync::Mutex<()>=std::sync::Mutex::new(());
+        let _guard=IMPORT.lock().map_err(err)?;
+        let mut c=self.connection()?;
+        self.index_originals(&mut c)?;
+        let hash=Sha256::digest(bytes);
+        let mut query=c.prepare("SELECT asset FROM asset_fingerprint WHERE digest=?1 ORDER BY asset").map_err(err)?;
+        let candidates=query.query_map([&hash[..]],|r|r.get::<_,i64>(0)).map_err(err)?
+            .collect::<std::result::Result<Vec<_>,_>>().map_err(err)?;
+        drop(query);
+        let existing=candidates.into_iter().find(|&id|self.original(id).is_ok_and(|v|v==bytes));
+        if let (Some(id),Destination::Library)=(existing,destination){return Ok(Imported{id,reused:true});}
         let (ext,thumb)=thumbnail::generate(bytes)?;
         let name: String = source.file_stem().and_then(|v|v.to_str()).unwrap_or("Изображение").chars().take(100).collect();
         let token = SystemTime::now().duration_since(UNIX_EPOCH).map_err(err)?.as_nanos();
         let file_name = format!("{}-{token}.{ext}", std::process::id());
         let target = self.0.join("assets").join(&file_name);
         let stage = target.with_extension("partial");
-        let mut f = fs::OpenOptions::new().create_new(true).write(true).open(&stage).map_err(err)?;
-        let written = f.write_all(bytes).and_then(|_|f.sync_all()); drop(f);
-        if let Err(e) = written { let _ = fs::remove_file(stage); return Err(err(e)); }
+        if existing.is_none(){
+            let mut f=fs::File::create_new(&stage).map_err(err)?;
+            let written=f.write_all(bytes).and_then(|_|f.sync_all());drop(f);
+            if let Err(e)=written{let _=fs::remove_file(stage);return Err(err(e));}
+        }
         let result = (|| {
-            let mut c = self.connection()?;
             let tx = c.transaction_with_behavior(TransactionBehavior::Immediate).map_err(err)?;
-            tx.execute("INSERT INTO asset(name,file) VALUES(?1,?2)", params![name,file_name]).map_err(err)?;
-
-            let id=tx.last_insert_rowid();
+            let mut id=if let Some(id)=existing{id}else{
+                tx.execute("INSERT INTO asset(name,file) VALUES(?1,?2)", params![name,file_name]).map_err(err)?;
+                let id=tx.last_insert_rowid();
+                tx.execute("INSERT INTO asset_fingerprint VALUES(?1,?2)",params![id,&hash[..]]).map_err(err)?;
+                id
+            };
             match destination {
                 Destination::Library=>{},
                 Destination::Reference(board)=>{
@@ -318,8 +415,18 @@ impl Storage {
                     if !x.is_finite() || !y.is_finite() || !(32.0..=8192.0).contains(&width) {
                         return Err("Недопустимый размер или положение.".into());
                     }
-                    tx.execute("INSERT INTO placement(board,asset,x,y,width) VALUES(?1,?2,?3,?4,?5)",
-                        params![board,id,x,y,width]).map_err(err)?;
+                    let placed=tx.query_row("SELECT EXISTS(SELECT 1 FROM placement WHERE board=?1 AND asset=?2)",
+                        params![board,id],|r|r.get::<_,bool>(0)).map_err(err)?;
+                    if placed{
+                        let key:i64=tx.query_row("SELECT coalesce(max(item)+1,?2) FROM board_copy WHERE board=?1",
+                            params![board,COPY_BASE],|r|r.get(0)).map_err(err)?;
+                        tx.execute("INSERT INTO board_copy VALUES(?1,?2,?3,?4,?5,?6)",
+                            params![board,key,id,x,y,width]).map_err(err)?;
+                        id=key;
+                    }else{
+                        tx.execute("INSERT INTO placement(board,asset,x,y,width) VALUES(?1,?2,?3,?4,?5)",
+                            params![board,id,x,y,width]).map_err(err)?;
+                    }
                     if cluster!=0 {
                         let label:String=tx.query_row("SELECT label FROM empty_group WHERE board=?1 AND cluster=?2
                             UNION ALL SELECT coalesce(s.label,'') FROM board_group g LEFT JOIN board_style s USING(board,item)
@@ -332,15 +439,17 @@ impl Storage {
                     }
                 }
             }
-            if target.exists() { return Err("Конфликт имён временного файла.".into()); }
-            fs::rename(&stage, &target).map_err(err)?;
+            if existing.is_none(){
+                if target.exists() { return Err("Конфликт имён временного файла.".into()); }
+                fs::rename(&stage, &target).map_err(err)?;
+            }
             // Publish the file before committing its reference. On interrupted commits,
             // a stray managed file is preferable to a broken database reference.
             tx.commit().map_err(err)?;
-            thumbnail::cache(&self.0,&file_name,&thumb);
-            Ok(id)
+            if existing.is_none(){thumbnail::cache(&self.0,&file_name,&thumb);}
+            Ok(Imported{id,reused:existing.is_some()})
         })();
-        if result.is_err(){ let _ = fs::remove_file(stage); }
+        if result.is_err()&&existing.is_none(){ let _ = fs::remove_file(stage); }
         result
     }
 
@@ -398,11 +507,11 @@ async fn snapshot(app:tauri::AppHandle) -> Result<Snapshot> {
 }
 
 #[derive(Serialize)]
-struct Batch { added:usize, errors:Vec<String> }
+struct Batch { added:usize,reused:usize, errors:Vec<String> }
 
 // Only accept bytes the user dropped. The supplied name is never opened as a path.
 #[tauri::command]
-async fn import_drop(app:tauri::AppHandle,request:tauri::ipc::Request<'_>)->Result<i64>{
+async fn import_drop(app:tauri::AppHandle,request:tauri::ipc::Request<'_>)->Result<Imported>{
     let tauri::ipc::InvokeBody::Raw(data)=request.body() else {return Err("Invalid drop".into())};
     if data.len() as u64>MAX_FILE {return Err("Файл не больше 20 МБ.".into());}
     let header=|key:&str|request.headers().get(key).and_then(|v|v.to_str().ok()).ok_or_else(||String::from("Invalid drop"));
@@ -426,11 +535,12 @@ async fn import_images(app: tauri::AppHandle, english: bool) -> Result<Option<Ba
         let Some(files)=app.dialog().file().add_filter(if english {"Images"} else {"Изображения"}, &["png","jpg","jpeg","webp"])
             .blocking_pick_files() else { return Ok(None); };
         let store=app.state::<Storage>();
-        let mut batch=Batch{added:0,errors:Vec::new()};
+        let mut batch=Batch{added:0,reused:0,errors:Vec::new()};
         for file in files {
             match file.into_path() {
                 Ok(path)=>match store.import(&path) {
-                    Ok(())=>batch.added+=1,
+                    Ok(item) if item.reused=>batch.reused+=1,
+                    Ok(_)=>batch.added+=1,
                     Err(e)=>batch.errors.push(format!("{} — {e}",path.file_name().unwrap_or_default().to_string_lossy()))
                 },
                 Err(e)=>batch.errors.push(err(e))
@@ -640,7 +750,7 @@ fn main() {
             app.manage(Storage::open(root).map_err(std::io::Error::other)?);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![guard_close,finish_close,archive::archive,archive::backups,archive::open_recovered,save_map,set_reference,save_workspace,snapshot,import_images,import_drop,original,preview,edit,save_layout,place,place_group,detach_group,detach,create_space,delete_space])
+        .invoke_handler(tauri::generate_handler![library_info,open_data,open_repository,guard_close,finish_close,archive::archive,archive::backups,archive::open_recovered,save_map,set_reference,save_workspace,snapshot,import_images,import_drop,original,preview,edit,save_layout,place,place_group,detach_group,detach,create_space,delete_space])
         .run(tauri::generate_context!())
         .expect("Atlas Local could not start");
 }
@@ -653,7 +763,7 @@ fn stale_deletion_preserves_notes_and_ids_are_not_reused(){
     let mut first=store.connection().unwrap();
     let id=create_checked(&mut first,"Board","").unwrap();
     let mut other=store.connection().unwrap();
-    let note=BoardItem{board:id,asset:-1,x:0.,y:0.,width:100.,body:Some("Keep".into()),cluster:0,label:String::new(),style:0,frame:None};
+    let note=BoardItem{locked:false,board:id,asset:-1,x:0.,y:0.,width:100.,body:Some("Keep".into()),cluster:0,label:String::new(),style:0,frame:None};
     write_layout(&mut other,id,&[],&[note.clone()],true).unwrap();
     assert!(delete_checked(&mut first,id,"Board","",&[],None).is_err());
     let saved=read_layout(&other,Some(id)).unwrap();

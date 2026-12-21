@@ -35,3 +35,16 @@ The optional Windows harness in [checks/check.py](checks/check.py) launches the 
 - Keep English and Russian UI strings in sync. Write repository documentation and examples in English.
 - For storage changes, test an existing workspace and a backup round trip.
 - For canvas changes, check more than one zoom level and confirm that undo restores the original layout.
+
+## Windows alpha smoke test
+
+Use a disposable Windows 11 account with WebView2 installed. Record the Windows build, display scale and Atlas version.
+
+1. Verify the MSI digest, test both the default and a custom folder as a standard user, verify the desktop shortcut appears only when selected and launch from Start with the network disconnected.
+2. Switch between English and Russian. Try both light and dark themes at 100% and 150% scaling.
+3. Create two spaces. Import a test image, then import identical bytes with another name. Expect one library item. Drop it twice on a board and move the two placements independently.
+4. Save a brief, a note and a palette. Make a backup, close Atlas, reopen and restore to a separate window. Compare the originals byte for byte.
+5. On a board with 200 varied test images, record startup time and memory before opening, while zooming and after leaving. Try a corrupt file separately.
+6. Close Atlas, uninstall it from Windows Settings and confirm the workspace and backup folders remain. Reinstall and check that the board reopens. Test upgrading when a later MSI is available.
+
+Report failures through the bug report template. Never upload private project files.

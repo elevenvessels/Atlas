@@ -1,6 +1,6 @@
 {
-  "productName": "Atlas Moodboard",
-  "version": "0.1.0",
+  "productName": "Atlas",
+  "version": "0.1.0-alpha.1",
   "identifier": "local.afterlife.atlas.stage05",
   "build": {
     "frontendDist": "frontend"

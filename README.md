@@ -5,6 +5,8 @@
 </p>
 
 <p align="center">
+  <a href="#install-on-windows">Install</a> &nbsp; / &nbsp;
+  <a href="CHANGELOG.md">Changelog</a> &nbsp; / &nbsp;
   <a href="#a-first-board">First board</a> &nbsp; / &nbsp;
   <a href="#canvas-controls">Controls</a> &nbsp; / &nbsp;
   <a href="#build-on-windows">Build</a> &nbsp; / &nbsp;
@@ -13,6 +15,17 @@
 </p>
 
 Atlas is a desktop workspace for designers, illustrators and art directors. Keep finished work and visual references in one local library, then bring them into a project brief or arrange them on an infinite canvas. Once installed, Atlas works offline without an account.
+
+## Install on Windows
+
+**0.1.0-alpha.1** targets Windows 11 x64. This is a private test build. Back up your work before updating.
+
+1. Close Atlas. Run `Atlas-0.1.0-alpha.1-x64.msi` from your test package. The installer requires the Microsoft Edge WebView2 Runtime. This build is unsigned. Verify the source and checksum before installing.
+2. Choose a writable installation folder (default `%LOCALAPPDATA%\Atlas`). Optionally enable the desktop shortcut. The wizard is in Russian and installs for the current Windows user.
+3. Open **Atlas** from the Start menu.
+4. In **Settings → About Atlas**, check the version, see the size of the library originals or open the active data folder.
+
+To uninstall, close Atlas and use **Settings → Apps → Installed apps** in Windows. The installer manages the application files and both shortcuts. Workspaces and backups live separately. See [Your files](#your-files) before moving or cleaning up data.
 
 ## A first board
 
@@ -34,7 +47,7 @@ Drop PNG, JPEG or WebP files from Explorer, paste an image or drag one from the 
 
 Choose **Palette** and click an image to extract up to six colors. The strip follows the image when you move or resize it. Click a swatch to copy its HEX value. Double-click the strip to set the color count (1–12), height and corner radius. Drag swatches to reorder them or use Shift + Left/Right. Select a swatch, choose the eyedropper and click the linked image to replace the color. Save to apply the changes.
 
-Reuse an image across spaces. Its name, tags and description are shared. Its position and size belong to each board.
+Right-click a space on the map to rename it. On a board, right-click an item, a group name or the background to see available actions. Duplicating an image creates another placement of the same library asset. Copies share a name, tags and description. Each placement has its own size, position and lock.
 
 ## Canvas controls
 
@@ -42,6 +55,11 @@ Reuse an image across spaces. Its name, tags and description are shared. Its pos
 | --- | --- |
 | Pan anywhere, including over artwork | Hold **Space** and drag, or toggle the hand tool with **H** |
 | Zoom around the pointer | Scroll |
+| Fit the board or map | **Ctrl + 0** |
+| Zoom to selection | **F** |
+| Duplicate the selection | **Ctrl + D** |
+| Lock or unlock | Right-click the selection or group name |
+| Show keyboard shortcuts | **?** or the help button in the header |
 | Select several items | **Shift** + drag the background, or **Shift** + click |
 | Move without snapping | Hold **Alt** while dragging |
 | Group or ungroup | **Ctrl + G** / **Ctrl + Shift + G** |
@@ -57,7 +75,7 @@ Guides show matching edges, centers and gaps as you drag. Drop an image back ont
 
 ## Build on Windows
 
-This is a **0.1.0 development build** targeting Windows 11 x64. The frontend is plain HTML, CSS and JavaScript embedded in the executable.
+This is a **0.1.0-alpha.1 build** targeting Windows 11 x64. The frontend is plain HTML, CSS and JavaScript embedded in the executable.
 
 Install the Visual Studio Build Tools with **Desktop development with C++** and a Windows SDK, a stable Rust MSVC toolchain, and the Microsoft Edge WebView2 Runtime.
 
@@ -71,9 +89,21 @@ cargo build --locked --release --target x86_64-pc-windows-msvc
 
 The first build downloads Rust dependencies. The last command starts the desktop app. The repository currently requires GitHub access. See [Contributing](CONTRIBUTING.md) for checks that run without opening Atlas.
 
+### Build the installer
+
+From the repository root, after building the release executable, run this command in PowerShell 7 on Windows.
+
+~~~powershell
+./installer/build.ps1
+~~~
+
+The script downloads a pinned WiX package into `target/packaging`, checks its SHA-256 digest and writes the MSI to `output`. It does not install or launch Atlas. Windows Installer must be available for package validation. MSI uses a numeric upgrade sequence. The first alpha uses 0.1.11 internally.
+
 ## Your files
 
-Atlas copies imported files into its own workspace. On Windows the default location is:
+Atlas copies imported files into its own workspace. Identical bytes reuse the same library item, even under a different file name. Dropping the same image again creates an independent placement. Existing duplicates stay untouched. The first import after an upgrade may take longer while Atlas indexes older files.
+
+The size shown in Settings counts available library originals only. Backups, generated previews and the database use additional space. On Windows the default location is:
 
 ~~~text
 %LOCALAPPDATA%\local.afterlife.atlas.stage05\workspace\

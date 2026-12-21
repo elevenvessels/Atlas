@@ -4,7 +4,16 @@ const invoke=window.__TAURI__.core.invoke;
 const previews=new Map();
 let model={spaces:[],assets:[],placements:[]}, board=1, gesture=null, pending=false;
 const boardName=id=>model.spaces.find(s=>s.id===id)?.title;
-function show(message){status.textContent=message;}
+const toast=q('#toast');
+let toastTimer;
+function show(message,temporary=false){
+ clearTimeout(toastTimer);
+ if(!temporary){
+  toast.classList.remove('visible');status.textContent=message;return;
+ }
+ toast.textContent=message;toast.classList.add('visible');
+ toastTimer=setTimeout(()=>toast.classList.remove('visible'),1900);
+}
 // Limit simultaneous full-size decodes and skip rows already scrolled away.
 const queue=[];
 let active=0;
@@ -61,6 +70,7 @@ const lib=q('#library'), search=q('#search');
 const editor=q('#editor'), fields=['name','tags','description'];
 let filtered=[], selected;
 let assetIndex,usageIndex,spaceIndex,assetsSource,placementSource,spacesSource;
+function libraryId(p){return p.asset>0&&p.body?Number(p.body):p.asset;}
 function indexModel(){
  if(model.assets!==assetsSource){
   assetsSource=model.assets;
@@ -73,8 +83,9 @@ function indexModel(){
  if(model.placements!==placementSource){
   placementSource=model.placements;usageIndex=new Map();
   for(const p of placementSource){
-   if(!usageIndex.has(p.asset))usageIndex.set(p.asset,new Set());
-   usageIndex.get(p.asset).add(p.board);
+   const id=libraryId(p);
+   if(!usageIndex.has(id))usageIndex.set(id,new Set());
+   usageIndex.get(id).add(p.board);
   }
  }
 }
@@ -116,7 +127,7 @@ function edit(a,fromCanvas=false){
  initPicker(pick);
  frame.append(preview,expand);tools.append(pick,value);
  expand.onclick=()=>{
-  const ids=new Set(model.placements.filter(p=>p.board===board).map(p=>p.asset));
+  const ids=new Set(model.placements.filter(p=>p.board===board).map(libraryId));
   const list=fromCanvas?model.assets.filter(item=>ids.has(item.id)):filtered;
   openViewer(a,preview,list.includes(a)?list:[a]);
  };
@@ -200,7 +211,10 @@ function renderRows(){
     actions.append(ref);
    }else if(added){
     const locate=button(tr('Найти на мудборде'));locate.dataset.icon='locate';
-    locate.onclick=()=>{select(a.id);fit(a.id);};
+    locate.onclick=()=>{
+     const hit=model.placements.find(p=>p.board===board&&libraryId(p)===a.id);
+     if(hit&&!gesture&&!pending){select(hit.asset);fit(hit.asset,true);}
+    };
     actions.append(locate);
    }else{
     makeDraggable(details,a.id);details.classList.add('draggable');
@@ -242,12 +256,21 @@ function updateLibrary(){
  }else{
   const empty=document.createElement('p');
   empty.textContent=model.assets.length?tr('Нет совпадений. Измени запрос.'):tr('Выбери одно или несколько изображений через «Импорт…».');
-  lib.append(empty);
+  const panel=document.createElement('div'),action=button(tr(model.assets.length?'Очистить поиск':'Импортировать'));
+  panel.className='libraryEmpty';
+  if(!model.assets.length){
+   const heading=document.createElement('strong');heading.textContent=tr('Добавьте первые изображения');panel.append(heading);
+  }
+  action.onclick=()=>{
+   if(model.assets.length){search.value='';updateLibrary();search.focus();}
+   else q('#import').click();
+  };
+  panel.append(empty,action);lib.append(panel);
  }
  lib.scrollTop=scroll;renderRows();
 }
-function update(){
- updateLibrary();if(canvas.hidden)paintReference();else paintBoard();
+function update(animate=false){
+ updateLibrary();if(canvas.hidden)paintReference();else paintBoard(animate);
 }
 async function act(command,args,message){
  if(pending||gesture)return;
@@ -256,10 +279,11 @@ async function act(command,args,message){
     if(!result){show(tr('Импорт отменён.'));return;}
     search.value='';
     message=tr('Добавлено: ')+result.added+'.';
+    if(result.reused)message+=' · '+tr('Уже в библиотеке: ')+result.reused;
     if(result.errors.length)message+=tr(' Пропущено: ')+result.errors.length+'. '+result.errors.slice(0,2).map(s=>s.replace(/[^—]+$/,v=>' '+tr(v.trim()))).join(' · ');
    }model=await invoke('snapshot');update();
 
-   show(message);return true;
+   show(message,!result?.errors?.length);return true;
  }catch(e){if(command==='edit')q('#error').textContent=tr(String(e));show(tr('Ошибка: ')+tr(String(e)));}
  finally{pending=false;q('#import').disabled=false;}
 }

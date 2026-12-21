@@ -37,7 +37,7 @@ button:enabled:hover{background:var(--tint);border-color:var(--accent)}
 #emojiGrid button[aria-pressed=true],nav button[aria-pressed=true],nav button[aria-pressed=true]:hover{background:var(--tint);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 42%,transparent)}
 button.primary,button.primary:enabled:hover,.node.add,.node.add:enabled:is(:hover,:focus-visible){
  background:linear-gradient(115deg,var(--from),var(--to));color:var(--on);border-color:transparent;box-shadow:0 3px 14px color-mix(in srgb,var(--to) 24%,transparent)}
-#canvas{background:radial-gradient(circle,color-mix(in srgb,var(--ink) 12%,transparent) 1px,transparent 1.4px) 0 0/19px 19px,light-dark(#eeefef,#19191b)}
+#canvas{background:radial-gradient(circle,color-mix(in srgb,var(--ink) var(--grid-opacity,12%),transparent) 1px,transparent 1.4px) 0 0/19px 19px,light-dark(#eeefef,#19191b)}
 .caption{background:var(--surface)}
 .caption .remove,#error{color:var(--danger)}
 #canvas .empty{color:light-dark(#52555b,#c6c7ca)}
@@ -81,3 +81,7 @@ button.primary,button.primary:enabled:hover,.node.add,.node.add:enabled:is(:hove
  from{clip-path:circle(0px at var(--reveal-at))}
  to{clip-path:circle(var(--reveal-size) at var(--reveal-at))}
 }
+
+.gridSetting{display:flex;align-items:center;gap:14px;padding-block:14px;border-bottom:1px solid var(--line)}
+.gridSetting input{flex:1;min-width:50px;padding:0;cursor:pointer}
+.gridSetting output{text-align:right;min-width:4ch;font-variant-numeric:tabular-nums;color:var(--muted)}

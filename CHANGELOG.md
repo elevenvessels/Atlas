@@ -1,0 +1,31 @@
+# Changelog
+
+## 0.1.0-alpha.1 — Unreleased
+
+First Windows x64 alpha candidate for private testing.
+
+### Workspace and library
+
+- Organize projects on a map, preview spaces on hover and follow links between shared images.
+- Set a brief reference, recover interrupted drafts and rename spaces from the map.
+- Import PNG, JPEG and WebP files from Explorer or the clipboard. Reuse identical originals across placements.
+- Inspect library size and open the active workspace from Settings.
+
+### Moodboards
+
+- Arrange images, groups, notes and linked palettes with snapping, locking and undo.
+- Duplicate placements without duplicating files. Use the hand tool or hold Space to pan.
+- Sample original pixels, reorder swatches and adjust palette size, height and corner radius.
+- Adjust grid visibility, find artwork from the library and open the shortcut guide with **?**.
+
+### Reliability and packaging
+
+- Reject conflicting workspace access and stale deletions. Restore a dated backup into a separate workspace.
+- Load previews according to zoom and prioritize images near the viewport center.
+- Add a per-user Windows installer with folder selection, an optional desktop shortcut, a Start menu shortcut and a WebView2 prerequisite check.
+
+### Known limits
+
+- The alpha is unsigned. Installation, upgrade, removal and offline launch still need verification on a clean Windows 11 machine.
+- Undo is session-local. Store a complete backup on another drive before testing.
+- Existing duplicate files are retained. The library size excludes caches and backups.

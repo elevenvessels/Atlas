@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Atlas" Language="1049" Codepage="1251" Version="$(var.MsiVersion)" Manufacturer="Afterlife"
+           UpgradeCode="D9955EC5-38CE-4632-9A72-62817393029E">
+    <Package SummaryCodepage="1251" InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited"
+             Description="Atlas $(var.Version) for Windows x64" />
+    <MajorUpgrade DowngradeErrorMessage="Уже установлена более новая версия Atlas." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Icon Id="Atlas.ico" SourceFile="$(var.Root)\icons\icon.ico" />
+    <Property Id="ARPPRODUCTICON" Value="Atlas.ico" />
+    <Property Id="ARPURLINFOABOUT" Value="https://github.com/elevenvessels/Atlas" />
+    <Property Id="WEBVIEW_MACHINE">
+      <RegistrySearch Id="WebViewMachine" Root="HKLM" Key="SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" Name="pv" Type="raw" Win64="no" />
+    </Property>
+    <Property Id="WEBVIEW_USER">
+      <RegistrySearch Id="WebViewUser" Root="HKCU" Key="Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" Name="pv" Type="raw" Win64="no" />
+    </Property>
+    <Condition Message="Установите Microsoft Edge WebView2 Runtime и повторите установку Atlas.">Installed OR (WEBVIEW_MACHINE AND WEBVIEW_MACHINE &lt;&gt; "0.0.0.0") OR (WEBVIEW_USER AND WEBVIEW_USER &lt;&gt; "0.0.0.0")</Condition>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="INSTALLFOLDER" Name="Atlas">
+            <Component Id="AtlasProgram" Guid="16CE4185-A240-4AFA-AC53-9A8AA1246A0A" Win64="yes">
+              <RegistryValue Root="HKCU" Key="Software\Afterlife\Atlas" Name="Version" Value="$(var.Version)" Type="string" KeyPath="yes" />
+              <RegistryValue Root="HKCU" Key="Software\Afterlife\Atlas" Name="InstallPath" Value="[INSTALLFOLDER]" Type="string" />
+              <File Id="AtlasExe" Source="$(var.Binary)" Name="Atlas.exe" Checksum="yes" />
+              <File Id="License" Source="$(var.Root)\LICENSE" Name="LICENSE.txt" />
+              <File Id="IconsLicense" Source="$(var.Root)\frontend\phosphor\LICENSE.txt" Name="Phosphor-LICENSE.txt" />
+              <RemoveFolder Id="RemoveAtlasFolder" On="uninstall" />
+            </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="DesktopFolder">
+        <Component Id="AtlasDesktopShortcut" Guid="FC537256-EBF3-47D6-905B-44867B98E8E4" Win64="yes">
+          <Condition>ATLAS_DESKTOP = "1"</Condition>
+          <RegistryValue Root="HKCU" Key="Software\Afterlife\Atlas" Name="DesktopShortcut" Value="1" Type="string" KeyPath="yes" />
+          <Shortcut Id="DesktopAtlas" Name="Atlas" Target="[INSTALLFOLDER]Atlas.exe" WorkingDirectory="INSTALLFOLDER" Icon="Atlas.ico" />
+        </Component>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Component Id="AtlasShortcut" Guid="589E44E5-A176-42C5-8F83-0702D67F3B03" Win64="yes">
+          <RegistryValue Root="HKCU" Key="Software\Afterlife\Atlas" Name="StartMenu" Value="1" Type="integer" KeyPath="yes" />
+          <Shortcut Id="StartAtlas" Name="Atlas" Target="[INSTALLFOLDER]Atlas.exe" WorkingDirectory="INSTALLFOLDER" Icon="Atlas.ico" />
+        </Component>
+      </Directory>
+    </Directory>
+    <Feature Id="Desktop" Title="Atlas" Level="1">
+      <ComponentRef Id="AtlasProgram" />
+      <ComponentRef Id="AtlasShortcut" />
+      <ComponentRef Id="AtlasDesktopShortcut" />
+    </Feature>
+    <Property Id="INSTALLFOLDER" Secure="yes">
+      <RegistrySearch Id="PreviousFolder" Root="HKCU" Key="Software\Afterlife\Atlas" Name="InstallPath" Type="raw" Win64="yes" />
+    </Property>
+    <Property Id="ATLAS_DESKTOP" Secure="yes">
+      <RegistrySearch Id="PreviousDesktop" Root="HKCU" Key="Software\Afterlife\Atlas" Name="DesktopShortcut" Type="raw" Win64="yes" />
+    </Property>
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <UIRef Id="WixUI_InstallDir" />
+    <UI>
+      <Publish Dialog="LicenseAgreementDlg" Control="Next" Event="NewDialog" Value="AtlasFolderDlg" Order="10">LicenseAccepted = "1"</Publish>
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="AtlasFolderDlg" Order="10">NOT Installed</Publish>
+      <Publish Dialog="AtlasFolderDlg" Control="Back" Event="NewDialog" Value="LicenseAgreementDlg">1</Publish>
+      <Publish Dialog="AtlasFolderDlg" Control="ChangeFolder" Property="_BrowseProperty" Value="[WIXUI_INSTALLDIR]" Order="1">1</Publish>
+      <Publish Dialog="AtlasFolderDlg" Control="ChangeFolder" Event="SpawnDialog" Value="BrowseDlg" Order="2">1</Publish>
+      <Publish Dialog="AtlasFolderDlg" Control="Next" Event="SetTargetPath" Value="[WIXUI_INSTALLDIR]" Order="1">1</Publish>
+      <Publish Dialog="AtlasFolderDlg" Control="Next" Event="DoAction" Value="WixUIValidatePath" Order="2">1</Publish>
+      <Publish Dialog="AtlasFolderDlg" Control="Next" Event="SpawnDialog" Value="InvalidDirDlg" Order="3">WIXUI_INSTALLDIR_VALID &lt;&gt; "1"</Publish>
+      <Publish Dialog="AtlasFolderDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="4">WIXUI_INSTALLDIR_VALID = "1"</Publish>
+      <Dialog Id="AtlasFolderDlg" Width="370" Height="270" Title="Установка Atlas">
+        <Control Id="Folder" Type="PathEdit" X="20" Y="94" Width="246" Height="18" Property="WIXUI_INSTALLDIR" Indirect="yes" />
+        <Control Id="ChangeFolder" Type="PushButton" X="272" Y="94" Width="78" Height="18" Text="Обзор..." />
+        <Control Id="Desktop" Type="CheckBox" X="20" Y="132" Width="330" Height="18" Property="ATLAS_DESKTOP" CheckBoxValue="1" Text="Создать ярлык на рабочем столе" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)" />
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)" />
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg">1</Publish>
+        </Control>
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="yes" Text="WixUI_Bmp_Banner" />
+        <Control Id="Title" Type="Text" X="15" Y="13" Width="280" Height="18" Transparent="yes" NoPrefix="yes" Text="{\WixUI_Font_Title}Параметры установки Atlas" />
+        <Control Id="Label" Type="Text" X="20" Y="74" Width="330" Height="16" Text="Папка установки" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+      </Dialog>
+    </UI>
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.Work)\License.rtf" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.Work)\Banner.bmp" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.Work)\Dialog.bmp" />
+  </Product>
+</Wix>

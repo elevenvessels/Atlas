@@ -3,16 +3,28 @@
 <body class="home"><header><strong class="brand">ATLAS</strong>
 <button id="home" data-icon title="Карта"><span>Карта</span></button><select id="spaces" aria-label="Пространства" disabled></select><button id="new" disabled data-icon title="Пространство"><span>Пространство</span></button>
 <span class="spacer"></span><button id="backup" disabled data-icon title="Создать копию"><span>Создать копию</span></button>
-<button id="restore" disabled data-icon title="Восстановить в новую папку"><span>Восстановить в новую папку</span></button><button id="settingsButton" data-icon aria-label="Настройки" title="Настройки"></button></header>
+<button id="restore" disabled data-icon title="Восстановить в новую папку"><span>Восстановить в новую папку</span></button><button id="shortcuts" title="Горячие клавиши" aria-label="Горячие клавиши">?</button><button id="settingsButton" data-icon aria-label="Настройки" title="Настройки"></button></header>
 <dialog id="settings" aria-labelledby="settingsHeading">
 <div class="row"><h2 id="settingsHeading">Настройки</h2><button id="dismiss" data-icon aria-label="Закрыть"></button></div>
 <div class="row language"><label for="language">Язык</label><select id="language"><option value="ru">Русский</option><option value="en">English</option></select></div>
+<label class="gridSetting"><span>Видимость сетки</span><input id="gridOpacity" type="range" min="0" max="100" value="12" autocomplete="off"><output for="gridOpacity" id="gridValue"></output></label>
 <h3>Тёмные темы</h3><div class="themes" id="dark"></div>
 <h3>Светлые темы</h3><div class="themes" id="light"></div>
+<div class="aboutPanel">
+<div class="row"><strong class="brand">Об Atlas</strong><small id="atlasVersion"></small></div>
+<div class="row"><span>Atlas by Afterlife</span><button id="githubLink">GitHub ↗</button></div>
+<div class="row"><span>Оригиналы в библиотеке</span><output id="librarySize">…</output></div>
+<button id="dataFolder">Открыть папку данных</button><small id="aboutStatus" role="status"></small>
+</div>
 </dialog>
 <dialog id="spaceMenu" aria-label="Действия с пространством">
-<button id="askDelete" data-icon>Удалить пространство</button>
+<button id="askRename">Переименовать</button><button id="askDelete" data-icon>Удалить пространство</button>
 </dialog>
+<dialog id="renameDialog"><form id="renameForm" autocomplete="off">
+<h2>Переименовать</h2><input id="renameTitle" aria-label="Название" required maxlength="100" autocomplete="off">
+<div class="row"><button id="cancelRename" type="button">Отмена</button><button class="primary">Сохранить</button></div></form></dialog>
+<dialog id="boardMenu" aria-label="Действия на доске"></dialog>
+<dialog id="helpDialog" aria-labelledby="helpTitle"><div class="row"><h2 id="helpTitle">Горячие клавиши</h2><button id="closeHelp" aria-label="Закрыть">×</button></div><div id="keyList"></div></dialog>
 <dialog id="deleteDialog" aria-labelledby="deleteHeading" aria-describedby="deleteNote">
 <h2 id="deleteHeading">Удалить пространство?</h2>
 <strong id="deleteTitle"></strong>
@@ -108,4 +120,6 @@
 <div id="slideInfo" role="status" aria-atomic="true"><strong id="slideName"></strong><span id="slideCount"></span></div>
 <button id="viewerClose" data-icon aria-label="Закрыть" title="Закрыть" autofocus></button>
 </dialog>
+<div id="mapPeek" hidden aria-hidden="true"></div>
+<div id="toast" role="status" aria-atomic="true"></div>
 <footer id="status" role="status">Открываю локальное хранилище…</footer></body></html>
