@@ -1,5 +1,9 @@
 'use strict';
 const englishText={
+ 'Экспорт пространства':'Export space',
+ 'PNG и PDF · Вся доска без сетки и элементов управления':'PNG and PDF · Entire board without grid or controls',
+ 'Бриф и мудборд · Интерактивный просмотр':'Brief and moodboard · Interactive presentation',
+ 'Один файл до 64 МБ · Статичные изображения до 4096 пикселей по стороне':'One file up to 64 MiB · Still images up to 4096 px per side',
  'Масштаб уменьшен. Максимум 8192 пикселя по стороне и 16 777 216 пикселей всего.':'Scaled down to fit 8,192 pixels per side and 16,777,216 pixels overall.',
  'Растр · 1 страница':'Raster · 1 page',
  'Резервная копия':'Backup','Выбрать предыдущую копию':'Select an earlier backup',

@@ -34,7 +34,7 @@ const exportBoard=(()=>{
   const width=right-left+64,height=bottom-top+64;
   const scale=Math.min(2,8192/width,8192/height,Math.sqrt(16777216/(width*height)));
   if(!(scale>0&&Number.isFinite(scale)))throw Error('size');
-  return {frames,x:32-left,y:32-top,scale,
+  return {frames,x:32-left,y:32-top,scale,worldWidth:width,worldHeight:height,
    width:Math.max(1,Math.floor(width*scale)),height:Math.max(1,Math.floor(height*scale))};
  }
 
@@ -172,8 +172,10 @@ const exportBoard=(()=>{
  function phase(name,text){
   exportDialog.dataset.phase=name;
   q('#exportState').textContent=text;
-  q('#exportSummary').hidden=!prepared;
-  q('#exportFormats').hidden=!prepared||!['ready','failed'].includes(name);
+  const raster=prepared?.plan&&!canvas.hidden;
+  q('#rasterHint').hidden=q('#exportSummary').hidden=!raster;
+  q('#exportFormats').hidden=!raster||!['ready','failed'].includes(name);
+  q('#saveHTML').hidden=!prepared||!['ready','empty','failed'].includes(name);
   q('#exportMeter').hidden=name!=='rendering';
   q('#retryExport').hidden=name!=='failed'||!!prepared;
   q('#stopExport').hidden=!['measuring','rendering','encoding'].includes(name);
@@ -184,17 +186,21 @@ const exportBoard=(()=>{
  }
 
  return async format=>{
-  if(pending||gesture||libraryDrag||canvas.hidden)return;
+  if(pending||gesture||libraryDrag||!board)return;
   const dialog=exportDialog;
   if(!format){
    if(dialog.open&&(dialog.dataset.phase!=='failed'||prepared))return;
    prepared=null;
    dialog.onclose=()=>{if(!dialog.open)prepared=null;};
    dialog.oncancel=e=>{if(dialog.dataset.phase==='saving')e.preventDefault();};
-   const entries=Array.from(cards.values(),({p,ratio,text})=>({p,ratio,text})),empty=boardEmpties();
+   const entries=canvas.hidden?htmlPresentation.fromBrief():Array.from(cards.values(),({p,ratio,text})=>({p,ratio,text}));
+   const empty=boardEmpties();
    const hasItems=entries.length||empty.length;
    if(hasItems)phase('measuring',message('Рассчитываю размер…','Calculating dimensions…'));
-   else phase('empty',message('Доска пуста. Добавьте на неё хотя бы один элемент.','The board is empty. Add an item before exporting.'));
+   else{
+    prepared={entries,plan:null};
+    phase('empty',message('Доска пуста. Бриф можно сохранить в HTML.','The board is empty. You can still export the brief to HTML.'));
+   }
    if(!dialog.open)dialog.showModal();
    if(!hasItems)return;
    pending=true;
@@ -205,7 +211,7 @@ const exportBoard=(()=>{
     q('#exportSize').textContent=describe(plan);
     q('#exportLimit').hidden=plan.scale>=2;
     phase('ready','');
-    q('#savePNG').focus();
+    q(canvas.hidden?'#saveHTML':'#savePNG').focus();
    }catch(error){
     if(!dialog.open)return;
     phase('failed',String(error)==='size'
@@ -215,44 +221,61 @@ const exportBoard=(()=>{
    }finally{pending=false;}
    return;
   }
-  if(!dialog.open||!prepared||!['png','pdf'].includes(format))return;
+  if(!dialog.open||!prepared||!['png','pdf','html'].includes(format))return;
+  const html=format==='html';
+  if(!html&&(!prepared.plan||canvas.hidden))return;
   const {entries,plan}=prepared;
   const output=document.createElement('canvas'),meter=q('#exportMeter');
   const label=format.toUpperCase(),title=message('Экспорт ','Exporting ')+label;
   pending=true;
   let failure=message('Не удалось отрисовать доску. Проверьте оригиналы изображений.','Could not render the board. Check the original images.');
   try{
-   meter.max=Math.max(1,entries.length);meter.value=0;
-   phase('rendering',title+'…');q('#stopExport').focus();
-   await render(output,entries,plan,n=>{
-    if(!dialog.open)throw Error('cancelled');
-    if(n===meter.value)return;
-    meter.value=n;
-    q('#exportState').textContent=title+' · '+n+' / '+entries.length;
-   });
-   if(!dialog.open)return;
-   failure=message('Не удалось подготовить изображение.','Could not encode the image.');
-   phase('encoding',message('Подготавливаю файл…','Preparing file…'));
-   const mime=format==='png'?'image/png':'image/jpeg';
-   const data=await new Promise(resolve=>output.toBlob(resolve,mime,.98));
-   if(!dialog.open)return;
-   if(!data||data.type!==mime)throw Error('format');
-   output.width=0;
-   const bytes=await data.arrayBuffer();
-   if(!dialog.open)return;
+   let bytes;
+   if(html){
+    failure=message('Не удалось подготовить HTML. Проверьте изображения брифа и доски.','Could not prepare HTML. Check the brief and board images.');
+    phase('rendering',title+'…');q('#stopExport').focus();
+    bytes=await htmlPresentation.create(entries,plan,(done,total)=>{
+     if(!dialog.open)throw Error('cancelled');
+     meter.max=Math.max(1,total);meter.value=done;
+     q('#exportState').textContent=title+' · '+done+' / '+total;
+    });
+    if(!dialog.open)return;
+   }else{
+    meter.max=Math.max(1,entries.length);meter.value=0;
+    phase('rendering',title+'…');q('#stopExport').focus();
+    await render(output,entries,plan,n=>{
+     if(!dialog.open)throw Error('cancelled');
+     if(n===meter.value)return;
+     meter.value=n;
+     q('#exportState').textContent=title+' · '+n+' / '+entries.length;
+    });
+    if(!dialog.open)return;
+    failure=message('Не удалось подготовить изображение.','Could not encode the image.');
+    phase('encoding',message('Подготавливаю файл…','Preparing file…'));
+    const mime=format==='png'?'image/png':'image/jpeg';
+    const data=await new Promise(resolve=>output.toBlob(resolve,mime,.98));
+    if(!dialog.open)return;
+    if(!data||data.type!==mime)throw Error('format');
+    output.width=0;
+    bytes=await data.arrayBuffer();
+    if(!dialog.open)return;
+   }
    phase('saving',message('Сохранение ','Saving ')+label+'…');
    failure=message('Не удалось сохранить файл. Проверьте папку, расширение и свободное место.','Could not save the file. Check the folder, extension and available disk space.');
-   const headers={'x-format':format,'x-name':btoa(String.fromCharCode(...new TextEncoder().encode(boardName(board))))};
+   const headers={'x-format':format,'x-name':btoa(String.fromCharCode(...new TextEncoder().encode(html?q('#title').value:boardName(board))))};
+   const bytesSize=(bytes.byteLength/1048576).toFixed(2);
    if(await invoke('save_export',bytes,{headers})){
     dialog.close();
-    show(label+message(' сохранён',' saved')+' · '+describe(plan),true);
+    show(label+message(' сохранён',' saved')+' · '+(html?(bytesSize+message(' МБ',' MiB')):describe(plan)),true);
    }else{
     phase('ready',message('Сохранение отменено.','Save cancelled.'));
     q('#save'+label).focus();
    }
   }catch(error){
    if(!dialog.open)return;
-   phase('failed',String(error)==='path'
+   phase('failed',html&&(error?.message==='limit'||String(error)==='size')
+    ?message('HTML превышает 64 МБ. Уменьшите изображения или разделите доску. Файл не сохранён.','HTML exceeds 64 MiB. Reduce image sizes or split the board. No file was saved.')
+    :String(error)==='path'
     ?message('Выберите папку вне данных Atlas и сохраните расширение .','Choose a folder outside Atlas data and keep the extension .')+format
     :failure);
    q('#save'+label).focus();

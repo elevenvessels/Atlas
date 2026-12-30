@@ -4,7 +4,7 @@ const exportDialog=q('#exportDialog');
 q('#exportButton').onclick=()=>exportBoard();
 q('#retryExport').onclick=()=>exportBoard();
 q('#stopExport').onclick=q('#cancelExport').onclick=()=>exportDialog.close();
-for(const format of ['png','pdf']){
+for(const format of ['png','pdf','html']){
  q('#save'+format.toUpperCase()).onclick=()=>exportBoard(format);
 }
 

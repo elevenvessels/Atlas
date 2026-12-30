@@ -73,6 +73,14 @@ fn pdf(jpeg: &[u8], width: u32, height: u32) -> Vec<u8> {
 }
 
 fn encode(data: Vec<u8>, ext: &str) -> Result<Vec<u8>> {
+    if ext == "html" {
+        if data.len() > 64 << 20 { return Err("size".into()); }
+        let page = std::str::from_utf8(&data).map_err(|_| "format")?;
+        if !page.starts_with("<!doctype html>\n<html lang=\"") || !page.ends_with("</script></body></html>") {
+            return Err("format".into());
+        }
+        return Ok(data);
+    }
     let (w,h) = match ext {
         "png" if data.ends_with(b"IEND\xaeB\x60\x82") =>
             png::Decoder::new(Cursor::new(&data)).read_info().map_err(err)?.info().size(),
@@ -121,6 +129,7 @@ pub async fn save_export(app: tauri::AppHandle, request: tauri::ipc::Request<'_>
     let ext = match header("x-format")? {
         "png" => "png",
         "pdf" => "pdf",
+        "html" => "html",
         _ => return Err("format".into())
     };
     let name = String::from_utf8(STANDARD.decode(header("x-name")?).map_err(err)?).map_err(err)?;

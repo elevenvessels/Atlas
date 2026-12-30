@@ -425,7 +425,13 @@ main:not(:has(#split:active)){transition:grid-template-columns 320ms cubic-bezie
 .libraryEmpty::before,#canvas .empty::after{content:'';order:-1;width:42px;height:42px;background:var(--accent);mask:url("phosphor/images.svg") center/contain no-repeat}
 @media(max-height:540px){#canvas .empty{padding:10px;gap:4px}#canvas .empty::after{height:26px}}
 
-.home #exportButton,body:has(main.overview) #exportButton{display:none}
+.home #exportButton{display:none}
+#saveHTML{width:100%;display:grid;grid-template-columns:auto 1fr;align-items:center;gap:6px 14px;padding:14px;text-align:left;border-radius:14px;background:var(--tint)}
+#saveHTML strong{grid-row:span 2}
+#saveHTML span{font-size:13px;font-weight:600}
+#saveHTML small{font-size:12px;line-height:1.45}
+#saveHTML:not([hidden])+#exportFormats{margin-top:12px}
+#exportDialog{max-height:92vh;overflow-y:auto}
 #exportButton{--glyph:url("phosphor/upload-simple.svg");color:var(--accent);font-size:13px;border:1px solid var(--edge);background:var(--tint)}
 #exportButton:hover{background:var(--hover)}
 #cancelExport{--glyph:url("phosphor/x.svg");padding:6px;border:none;background:none}
