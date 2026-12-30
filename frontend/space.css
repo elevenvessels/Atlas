@@ -412,3 +412,28 @@ main:not(:has(#split:active)){transition:grid-template-columns 320ms cubic-bezie
 #canvas .empty::before{margin:0}
 .libraryEmpty::before,#canvas .empty::after{content:'';order:-1;width:42px;height:42px;background:var(--accent);mask:url("phosphor/images.svg") center/contain no-repeat}
 @media(max-height:540px){#canvas .empty{padding:10px;gap:4px}#canvas .empty::after{height:26px}}
+
+.home #exportButton,body:has(main.overview) #exportButton{display:none}
+#exportButton{--glyph:url("phosphor/upload-simple.svg");color:var(--accent);font-size:13px;border:1px solid var(--edge);background:var(--tint)}
+#exportButton:hover{background:var(--hover)}
+#cancelExport{--glyph:url("phosphor/x.svg");padding:6px;border:none;background:none}
+#exportDialog{width:min(380px,94vw)}
+#exportDialog p{color:var(--muted);font-size:13px;margin:6px 0 18px}
+#exportDialog .row:last-child button{display:grid;gap:6px;flex:1;padding:20px 4px;justify-items:center;border-radius:14px}
+#exportDialog strong{font-size:18px;color:var(--accent)}
+#exportDialog small{color:var(--muted)}
+#settings{max-height:92vh;overflow-y:auto;overscroll-behavior:contain}
+#autoBackup{width:146px}
+#settings .backupPanel label{font-size:14px;color:var(--ink);font-weight:600}
+.aboutPanel small{font-size:12px}
+.aboutPanel :is(#autoStatus,#updateStatus):empty{display:none}
+#autoStatus.failed{color:var(--danger)}
+#updateStatus{color:var(--ink)}
+.aboutPanel .updateRow{gap:8px}
+.updateRow button:first-child{flex:1}
+.aboutPanel .feedbackRow{gap:6px;flex-wrap:wrap;margin-top:3px}
+#settings .feedbackRow button{font-size:12px;color:var(--accent);padding:4px 0;min-height:0;border:none;background:transparent}
+#settings .feedbackRow button:hover{text-decoration:underline}
+@media(max-width:1260px){header #exportButton span,header #restore span,header #backup span{display:none}}
+
+#canvas .card[data-image]>img{height:100%;width:100%}

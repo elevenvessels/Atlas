@@ -433,7 +433,7 @@ for(const dpi of [1,1.5]){
  const cameraState={x:0,y:0,z:1}
  const fixture={canvas:{clientWidth:1200/dpi,clientHeight:750/dpi},camera:()=>cameraState,gesture:null,
   boardEmpties:()=>[],draw:noop,cards:new Map(load.map(({item})=>[item,{ratio:0.75,p:{x:item%20*420,y:Math.floor(item/20)*330,width:400}}]))}
- const math=runInNewContext(clamp+js.slice(js.indexOf('function zoom('),js.indexOf("q('#fit').onclick"))+';({fit,zoom})',fixture)
+ const math=runInNewContext(clamp+js.slice(js.indexOf('function bounds('),js.indexOf("q('#fit').onclick"))+';({fit,zoom})',fixture)
  math.fit()
  const c=cameraState
  for(const {p} of fixture.cards.values()){
@@ -556,7 +556,7 @@ const testCam={x:75,y:300,z:.25}
 const flightContext={camera:()=>testCam,canvas:{clientWidth:960,clientHeight:640},cards:new Map([[4,{p:{x:200,y:40,width:200},ratio:1}]]),
  gesture:null,libraryDrag:null,document:{body:{classList:{contains:()=>false}}},performance:{now:()=>0},draw:noop,
  matchMedia:()=>({matches:reduce}),requestAnimationFrame:cb=>{flightCallback=cb;return ++rafId},cancelAnimationFrame:()=>{flightCallback=null}}
-const flightTest=runInNewContext(clamp+js.slice(js.indexOf('function zoom('),js.indexOf("q('#fit').onclick"))+';({fit,zoom})',flightContext)
+const flightTest=runInNewContext(clamp+js.slice(js.indexOf('function bounds('),js.indexOf("q('#fit').onclick"))+';({fit,zoom})',flightContext)
 flightTest.fit(4,true)
 flightCallback(120)
 assert(testCam.z>.25&&testCam.z<1)

@@ -154,7 +154,7 @@ fn copy_checked(src:&Path, dst:&Path) -> Result<String> {
 }
 
 // The snapshot selects immutable asset names, even if a later import commits during copying.
-fn collect(src:&Path, stage:&Path) -> Result<String> {
+fn collect(src:Option<&Path>, stage:&Path, verify_originals:bool) -> Result<String> {
     let db=stage.join(DB);
     let c=Connection::open_with_flags(&db,OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(err)?;
     let check:String=c.query_row("PRAGMA integrity_check",[],|r|r.get(0)).map_err(err)?;
@@ -166,37 +166,132 @@ fn collect(src:&Path, stage:&Path) -> Result<String> {
     else if version>=2 { c.query_row("SELECT title,brief FROM workspace WHERE id=1",[],|_|Ok(())).map_err(err)?; }
     c.prepare("SELECT board,asset,x,y FROM placement").map_err(err)?;
     let mut manifest=format!("{}  {DB}\n",digest(&db)?);
-    let mut stmt=c.prepare("SELECT file FROM asset ORDER BY id").map_err(err)?;
-    for item in stmt.query_map([],|r|r.get::<_,String>(0)).map_err(err)? {
-        let file=item.map_err(err)?;
+    // Never let a damaged indexed original rotate a known-good automatic copy out.
+    // Older databases and manual recovery remain compatible without fingerprints.
+    let sql=if verify_originals {
+        "SELECT a.file,lower(hex(f.digest)) FROM asset a LEFT JOIN asset_fingerprint f ON a.id=f.asset ORDER BY a.id"
+    }else{"SELECT file,'' FROM asset ORDER BY id"};
+    let mut stmt=c.prepare(sql).map_err(err)?;
+    for item in stmt.query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).map_err(err)? {
+        let (file,expected)=item.map_err(err)?;
         if !valid_file(&file) {return Err("Недопустимый путь оригинала.".into());}
         let target=stage.join("assets").join(&file);
-        let checked=copy_checked(&src.join("assets").join(&file),&target)?;
+        let checked=match src {
+            Some(source)=>copy_checked(&source.join("assets").join(&file),&target)?,
+            None=>digest(&target)?,
+        };
+        if !expected.is_empty() && checked!=expected {
+            return Err("Контрольная сумма оригинала изменилась.".into());
+        }
         manifest.push_str(&format!("{}  assets/{file}\n",checked));
     }
     Ok(manifest)
 }
 
+fn backup_ids(base:&Path)->Result<Vec<u128>> {
+    let dir=match fs::read_dir(base){
+        Ok(d)=>d,
+        Err(e) if e.kind()==std::io::ErrorKind::NotFound=>return Ok(vec![]),
+        Err(e)=>return Err(err(e)),
+    };
+    let mut ids:Vec<u128>=dir.flatten()
+        .filter(|e|e.file_type().is_ok_and(|t|t.is_dir()))
+        .filter_map(|e|e.file_name().to_str()?.strip_prefix("backup-")?.parse().ok()).collect();
+    ids.sort_unstable_by(|a,b|b.cmp(a));
+    Ok(ids)
+}
+
+// Keep unrelated files or manually copied backups even inside the automatic directory.
+fn retire_auto(path:&Path)->Result<()> {
+    if fs::read(path.join(".atlas-auto")).as_deref().ok()!=Some(b"1"){return Ok(());}
+    let manifest=fs::read_to_string(path.join("SHA256.txt")).map_err(err)?;
+    let names:std::collections::HashSet<_>=manifest.lines()
+        .filter_map(|line|line.split_once("  assets/").map(|(_,name)|name))
+        .filter(|name|valid_file(name)).collect();
+    for entry in fs::read_dir(path).map_err(err)? {
+        let entry=entry.map_err(err)?;
+        let kind=entry.file_type().map_err(err)?;
+        match entry.file_name().to_str(){
+            Some("assets") if kind.is_dir()=>{},
+            Some(DB|"SHA256.txt"|".atlas-auto") if kind.is_file()=>{},
+            _=>return Ok(()),
+        }
+    }
+    for entry in fs::read_dir(path.join("assets")).map_err(err)? {
+        let entry=entry.map_err(err)?;
+        if !entry.file_type().map_err(err)?.is_file() ||
+            !entry.file_name().to_str().is_some_and(|n|names.contains(n)){return Ok(());}
+    }
+    fs::remove_dir_all(path).map_err(err)
+}
+
 impl Storage {
     fn base(&self)->&Path {self.0.parent().unwrap()}
+    fn automatic_dir(&self)->PathBuf {
+        self.base().join("automatic").join(self.0.file_name().unwrap())
+    }
+
     fn backup(&self)->Result<String>{
-        let (stage,dest)=folder(self.base(),"backup")?;
+        let (stage,dest)=self.stage_snapshot(self.base())?;
+        self.complete_snapshot(stage,&dest,false)?;
+        Ok(dest.display().to_string())
+    }
+
+    fn stage_snapshot(&self,base:&Path)->Result<(Staging,PathBuf)>{
+        let (stage,dest)=folder(base,"backup")?;
         let path=stage.join(DB);
         self.connection()?.execute("VACUUM INTO ?1",[path.to_str().ok_or("Недопустимый путь")?]).map_err(err)?;
-        let manifest=collect(&self.0,&stage)?;
+        Ok((stage,dest))
+    }
+
+    fn complete_snapshot(&self,stage:Staging,dest:&Path,automatic:bool)->Result<()> {
+        let manifest=collect(Some(&self.0),&stage,automatic)?;
         let mut f=fs::File::create_new(stage.join("SHA256.txt")).map_err(err)?;
         f.write_all(manifest.as_bytes()).map_err(err)?;
         f.sync_all().map_err(err)?;
         drop(f);
-        fs::rename(&stage.0,&dest).map_err(err)?;
-        Ok(dest.display().to_string())
+        if automatic { fs::write(stage.join(".atlas-auto"),b"1").map_err(err)?; }
+        fs::rename(&stage.0,dest).map_err(err)
     }
+
+    fn auto_snapshot(&self,hours:u32)->Result<String>{
+        if !matches!(hours,1|24){return Err("Invalid backup interval".into());}
+        let base=self.automatic_dir();
+        fs::create_dir_all(&base).map_err(err)?;
+        let previous:Vec<_>=backup_ids(&base)?.into_iter().filter(|n|
+            base.join(format!("backup-{n}/.atlas-auto")).is_file()).collect();
+        let now=SystemTime::now().duration_since(UNIX_EPOCH).map_err(err)?.as_nanos();
+        if let Some(&last)=previous.first(){
+            if last<=now && now-last < u128::from(hours)*3_600_000_000_000 {
+                return Ok(last.to_string());
+            }
+        }
+        let (stage,dest)=self.stage_snapshot(&base)?;
+        // Asset files are immutable. Avoid copying the library when the database is unchanged.
+        if let Some(last)=previous.first(){
+            let old=base.join(format!("backup-{last}"));
+            let fingerprint=digest(&stage.join(DB))?;
+            if let Ok(manifest)=fs::read_to_string(old.join("SHA256.txt")){
+                if manifest.starts_with(&format!("{fingerprint}  {DB}\n"))
+                    && old.join("assets").is_dir()
+                    && collect(None,&old,false).is_ok_and(|actual|actual==manifest) {
+                    return Ok(last.to_string());
+                }
+            }
+        }
+        self.complete_snapshot(stage,&dest,true)?;
+        // Only rotate completed Atlas snapshots, and only after the new copy is durable.
+        for id in previous.iter().skip(2) {
+            retire_auto(&base.join(format!("backup-{id}")))?;
+        }
+        Ok(dest.file_name().unwrap().to_string_lossy()["backup-".len()..].to_string())
+    }
+
     fn list_backups(&self)->Result<Vec<String>> {
-        let mut ids:Vec<u128>=fs::read_dir(self.base()).map_err(err)?.flatten()
-            .filter(|e|e.file_type().is_ok_and(|t|t.is_dir()))
-            .filter_map(|e|e.file_name().to_str()?.strip_prefix("backup-")?.parse().ok()).collect();
-        ids.sort_unstable_by(|a,b|b.cmp(a));
-        Ok(ids.into_iter().map(|n|n.to_string()).collect())
+        let mut ids:Vec<_>=backup_ids(self.base())?.into_iter().map(|n|(n,n.to_string())).collect();
+        ids.extend(backup_ids(&self.automatic_dir())?.into_iter().map(|n|(n,format!("auto-{n}"))));
+        ids.sort_unstable_by_key(|v|std::cmp::Reverse(v.0));
+        Ok(ids.into_iter().map(|(_,id)|id).collect())
     }
     #[cfg(test)]
     fn restore(&self)->Result<String>{self.restore_from(None)}
@@ -204,16 +299,26 @@ impl Storage {
         let available=self.list_backups()?;
         let id=choice.or_else(||available.first().cloned()).filter(|v|available.contains(v))
             .ok_or("Нет готовых резервных копий.")?;
-        let src=self.base().join(format!("backup-{id}"));
+        let src=match id.strip_prefix("auto-") {
+            Some(n)=>self.automatic_dir().join(format!("backup-{n}")),
+            None=>self.base().join(format!("backup-{id}")),
+        };
         let (stage,dest)=folder(self.base(),"restored")?;
         copy_checked(&src.join(DB),&stage.join(DB))?;
         let expected=fs::read_to_string(src.join("SHA256.txt")).map_err(err)?;
-        if collect(&src,&stage)?!=expected {return Err("Контрольные суммы копии не совпадают.".into());}
+        if collect(Some(&src),&stage,false)?!=expected {return Err("Контрольные суммы копии не совпадают.".into());}
         let workspace=Storage::open(stage.clone())?;
         workspace.snapshot()?;
         fs::rename(&stage.0,&dest).map_err(err)?;
         Ok(dest.display().to_string())
     }
+}
+
+#[tauri::command]
+pub async fn auto_backup(app:tauri::AppHandle,hours:u32)->Result<String>{
+    tauri::async_runtime::spawn_blocking(move || {
+        app.state::<Storage>().auto_snapshot(hours)
+    }).await.map_err(err)?
 }
 
 #[tauri::command]
@@ -419,6 +524,51 @@ mod tests {
         let files=fs::read_dir(store.0.join("assets")).unwrap().collect::<Vec<_>>();
         assert_eq!(files.len(),1);
         for f in files {assert_eq!(fs::read(f.unwrap().path()).unwrap(),bytes);}
+    }
+
+    #[test]
+    fn auto_backups_rotate_only_owned_copies_and_recover_separately() {
+        let base=PathBuf::from("target").join(format!("auto-{}",SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let store=Storage::open(base.join("workspace")).unwrap();
+        let db=store.connection().unwrap();
+        db.execute_batch("INSERT INTO asset(id,name,file) VALUES(1,'ref','1.png');").unwrap();
+        fs::write(store.0.join("assets/1.png"),b"original").unwrap();
+        db.execute("INSERT INTO asset_fingerprint VALUES(1,?1)",params![&Sha256::digest(b"original")[..]]).unwrap();
+        let manual=store.backup().unwrap();
+        let dir=store.automatic_dir();
+        assert!(store.auto_snapshot(0).is_err());
+        let first=store.auto_snapshot(1).unwrap();
+        assert_eq!(store.auto_snapshot(24).unwrap(),first);
+        fs::rename(dir.join(format!("backup-{first}")),dir.join("backup-1")).unwrap();
+        assert_eq!(store.auto_snapshot(1).unwrap(),"1"); // unchanged database
+        fs::write(dir.join("backup-1/assets/1.png"),b"tampered").unwrap();
+        let replacement=store.auto_snapshot(1).unwrap();
+        assert_ne!(replacement,"1");
+        assert_eq!(fs::read(dir.join(format!("backup-{replacement}/assets/1.png"))).unwrap(),b"original");
+        fs::rename(dir.join(format!("backup-{replacement}")),dir.join("backup-2")).unwrap();
+        for n in 3..=4 {
+            db.execute("UPDATE workspace SET brief=?1",[format!("v{n}")]).unwrap();
+            let id=store.auto_snapshot(1).unwrap();
+            fs::rename(dir.join(format!("backup-{id}")),dir.join(format!("backup-{n}"))).unwrap();
+        }
+        assert_eq!(backup_ids(&dir).unwrap(),[4,3,2]);
+        assert!(Path::new(&manual).is_dir());
+        assert!(store.restore_from(Some("auto-../".into())).is_err());
+        let recovered=Storage::open(store.restore_from(Some("auto-3".into())).unwrap().into()).unwrap();
+        assert_eq!(recovered.snapshot().unwrap().spaces[0].brief,"v3");
+        assert_eq!(recovered.original(1).unwrap(),b"original");
+        assert_eq!(recovered.list_backups().unwrap().len(),1);
+        assert_eq!(store.snapshot().unwrap().spaces[0].brief,"v4");
+        db.execute("UPDATE workspace SET brief='more'",[]).unwrap();
+        fs::write(store.0.join("assets/1.png"),b"damaged").unwrap();
+        assert!(store.auto_snapshot(1).is_err());
+        assert_eq!(backup_ids(&dir).unwrap(),[4,3,2]);
+        fs::rename(store.0.join("assets/1.png"),base.join("held.png")).unwrap();
+        assert!(store.auto_snapshot(1).is_err());
+        assert_eq!(backup_ids(&dir).unwrap(),[4,3,2]);
+        fs::write(dir.join("backup-2/keep.txt"),"unmanaged").unwrap();
+        retire_auto(&dir.join("backup-2")).unwrap();
+        assert!(dir.join("backup-2/keep.txt").is_file());
     }
 
     #[test]

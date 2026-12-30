@@ -2,6 +2,7 @@
 
 mod thumbnail;
 mod archive;
+mod export;
 use std::{fs, io::{Cursor, Read, Write}, path::{Path, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -30,8 +31,17 @@ fn open_data(store:State<'_,Storage>)->Result<()> {
     Ok(())
 }
 #[tauri::command]
-fn open_repository()->Result<()> {
-    std::process::Command::new("explorer.exe").arg("https://github.com/elevenvessels/Atlas").spawn().map_err(err)?;
+fn open_repository(page:Option<String>)->Result<()> {
+    // Only open known Atlas pages. Never pass URLs from a release or the webview to the shell.
+    let route=match page.as_deref() {
+        None | Some("home") => "",
+        Some("bug") => "/issues/new?template=bug_report.md",
+        Some("idea") => "/issues/new?template=feature_request.md",
+        Some("releases") => "/releases",
+        _ => return Err("Unknown Atlas page".into()),
+    };
+    let url=format!("https://github.com/elevenvessels/Atlas{route}");
+    std::process::Command::new("explorer.exe").arg(url).spawn().map_err(err)?;
     Ok(())
 }
 
@@ -90,7 +100,7 @@ struct Placement { board:i64, asset:i64, x:f64, y:f64, width:f64 }
 #[derive(Serialize)]
 struct Space { id:i64, title:String, brief:String, reference:Option<i64> }
 #[derive(Serialize)]
-struct Snapshot { profile:String, map_state:Vec<MapState>, empty_groups:Vec<BoardItem>, notes:Vec<BoardItem>, spaces:Vec<Space>, assets: Vec<Asset>, placements: Vec<BoardItem> }
+struct Snapshot { version: &'static str, profile:String, map_state:Vec<MapState>, empty_groups:Vec<BoardItem>, notes:Vec<BoardItem>, spaces:Vec<Space>, assets: Vec<Asset>, placements: Vec<BoardItem> }
 
 // Positive keys are assets, negative keys are notes. Zero denotes an empty frame keyed by cluster.
 #[derive(Serialize,serde::Deserialize,Debug,Clone,PartialEq)]
@@ -319,7 +329,7 @@ impl Storage {
         let mut query=c.prepare("SELECT board,emoji,x,y FROM map_state").map_err(err)?;
         let map_state=query.query_map([],|r|Ok(MapState{board:r.get(0)?,emoji:r.get(1)?,x:r.get(2)?,y:r.get(3)?})).map_err(err)?
             .collect::<std::result::Result<_,_>>().map_err(err)?;
-        Ok(Snapshot{profile,map_state,spaces,assets,placements,notes,empty_groups})
+        Ok(Snapshot{version:env!("CARGO_PKG_VERSION"),profile,map_state,spaces,assets,placements,notes,empty_groups})
     }
 
     fn library_info(&self)->Result<LibraryInfo>{
@@ -750,7 +760,7 @@ fn main() {
             app.manage(Storage::open(root).map_err(std::io::Error::other)?);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![library_info,open_data,open_repository,guard_close,finish_close,archive::archive,archive::backups,archive::open_recovered,save_map,set_reference,save_workspace,snapshot,import_images,import_drop,original,preview,edit,save_layout,place,place_group,detach_group,detach,create_space,delete_space])
+        .invoke_handler(tauri::generate_handler![export::save_export,export::export_sizes,library_info,open_data,open_repository,guard_close,finish_close,archive::archive,archive::auto_backup,archive::backups,archive::open_recovered,save_map,set_reference,save_workspace,snapshot,import_images,import_drop,original,preview,edit,save_layout,place,place_group,detach_group,detach,create_space,delete_space])
         .run(tauri::generate_context!())
         .expect("Atlas Local could not start");
 }

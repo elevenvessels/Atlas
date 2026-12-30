@@ -7,6 +7,8 @@ Start with the [Windows build instructions](README.md#build-on-windows). Keep ch
 | Path | Responsibility |
 | --- | --- |
 | [frontend/board.js](frontend/board.js) | Canvas gestures, groups, notes, snapping and undo |
+| [frontend/export.js](frontend/export.js) and [src/export.rs](src/export.rs) | Board rendering, PNG and PDF output |
+| [frontend/services.js](frontend/services.js) | Update checks and automatic backup scheduling |
 | [frontend/atlas.js](frontend/atlas.js) | Library, asset editor and color tools |
 | [frontend/map.js](frontend/map.js) | Space navigation |
 | [frontend/settings.js](frontend/settings.js) | Language and theme preferences |
@@ -20,6 +22,8 @@ Run from the repository root with a recent Node.js release and Rust installed.
 
 ~~~powershell
 node checks/static.mjs
+node checks/export.mjs
+node checks/services.mjs
 cargo test --locked --release --target x86_64-pc-windows-msvc
 ~~~
 
@@ -45,6 +49,9 @@ Use a disposable Windows 11 account with WebView2 installed. Record the Windows 
 3. Create two spaces. Import a test image, then import identical bytes with another name. Expect one library item. Drop it twice on a board and move the two placements independently.
 4. Save a brief, a note and a palette. Make a backup, close Atlas, reopen and restore to a separate window. Compare the originals byte for byte.
 5. On a board with 200 varied test images, record startup time and memory before opening, while zooming and after leaving. Try a corrupt file separately.
-6. Close Atlas, uninstall it from Windows Settings and confirm the workspace and backup folders remain. Reinstall and check that the board reopens. Test upgrading when a later MSI is available.
+6. Export PNG and PDF while zoomed into one corner. Verify that both include offscreen images, notes, groups and palettes. Cancel a second export and check that the board is still editable.
+7. Enable hourly backups. Restore the first automatic snapshot into a separate workspace. Turn automatic backups off and check that manual backups remain available.
+8. Check for updates offline and online. Open each feedback template without submitting it.
+9. Close Atlas, uninstall it from Windows Settings and confirm the workspace and backup folders remain. Reinstall and check that the board reopens. Test upgrading when a later MSI is available.
 
 Report failures through the bug report template. Never upload private project files.

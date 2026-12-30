@@ -1,8 +1,16 @@
 # Changelog
 
-## 0.1.0-alpha.1 — Unreleased
+## 0.1.0-alpha.2 — Unreleased
 
-First Windows x64 alpha candidate for private testing.
+- Export the entire board to PNG or a single-page raster PDF, including frames, notes and palettes.
+- Schedule hourly or daily local backups per workspace, keep three automatic versions and restore a chosen version into a separate folder.
+- Check GitHub for updates on demand and open a bug report or feature request from Settings.
+- Release board images on return to the map. Reuse measured proportions and skip offscreen style updates when panning.
+- Verify prior snapshots before skipping unchanged data and prevent damaged indexed originals from replacing good automatic copies.
+
+## 0.1.0-alpha.1
+
+First Windows x64 alpha.
 
 ### Workspace and library
 

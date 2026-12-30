@@ -18,9 +18,9 @@ Atlas is a desktop workspace for designers, illustrators and art directors. Keep
 
 ## Install on Windows
 
-**0.1.0-alpha.1** targets Windows 11 x64. This is a private test build. Back up your work before updating.
+Atlas targets Windows 11 x64. Download a published build from [Releases](https://github.com/elevenvessels/Atlas/releases). Back up your work before updating. This page also documents the upcoming 0.1.0-alpha.2 features.
 
-1. Close Atlas. Run `Atlas-0.1.0-alpha.1-x64.msi` from your test package. The installer requires the Microsoft Edge WebView2 Runtime. This build is unsigned. Verify the source and checksum before installing.
+1. Close Atlas. Run the x64 MSI from your chosen release. The installer requires the Microsoft Edge WebView2 Runtime. This build is unsigned. Verify the source and checksum before installing.
 2. Choose a writable installation folder (default `%LOCALAPPDATA%\Atlas`). Optionally enable the desktop shortcut. The wizard is in Russian and installs for the current Windows user.
 3. Open **Atlas** from the Start menu.
 4. In **Settings → About Atlas**, check the version, see the size of the library originals or open the active data folder.
@@ -49,6 +49,18 @@ Choose **Palette** and click an image to extract up to six colors. The strip fol
 
 Right-click a space on the map to rename it. On a board, right-click an item, a group name or the background to see available actions. Duplicating an image creates another placement of the same library asset. Copies share a name, tags and description. Each placement has its own size, position and lock.
 
+### Export a board
+
+In a moodboard, choose **Export** in the header or right-click the background and select **Export board**. Choose **PNG** for a lossless image or **PDF** for a single page with a high-quality JPEG. The file includes all placements, notes, group labels and palettes, including items outside the current view. It uses the current theme background and omits the grid, selection and controls.
+
+Atlas renders at up to 2× board size and scales the whole layout to fit 8,192 pixels per side and 16,777,216 pixels total. PDF text is rasterized. Choose a destination outside Atlas’s data folder.
+
+### Updates and feedback
+
+**Settings → Check for updates** reads the latest 100 public GitHub release entries only when clicked. Alpha builds include newer prereleases. Atlas sends no workspace content or account credentials. Open **Releases** to download an update manually.
+
+**Report a bug** and **Suggest a feature** open GitHub templates in your browser. Review your report before posting. Keep private artwork, paths, backups and client names out of public issues.
+
 ## Canvas controls
 
 | Action | Mouse or keyboard |
@@ -75,7 +87,7 @@ Guides show matching edges, centers and gaps as you drag. Drop an image back ont
 
 ## Build on Windows
 
-This is a **0.1.0-alpha.1 build** targeting Windows 11 x64. The frontend is plain HTML, CSS and JavaScript embedded in the executable.
+This is a **0.1.0-alpha.2 build** targeting Windows 11 x64. The frontend is plain HTML, CSS and JavaScript embedded in the executable.
 
 Install the Visual Studio Build Tools with **Desktop development with C++** and a Windows SDK, a stable Rust MSVC toolchain, and the Microsoft Edge WebView2 Runtime.
 
@@ -97,7 +109,7 @@ From the repository root, after building the release executable, run this comman
 ./installer/build.ps1
 ~~~
 
-The script downloads a pinned WiX package into `target/packaging`, checks its SHA-256 digest and writes the MSI to `output`. It does not install or launch Atlas. Windows Installer must be available for package validation. MSI uses a numeric upgrade sequence. The first alpha uses 0.1.11 internally.
+The script downloads a pinned WiX package into `target/packaging`, checks its SHA-256 digest and writes the MSI to `output`. It does not install or launch Atlas. Windows Installer must be available for package validation. MSI uses a numeric upgrade sequence. The first two alphas use 0.1.11 and 0.1.21 internally.
 
 ## Your files
 
@@ -111,11 +123,17 @@ The size shown in Settings counts available library originals only. Backups, gen
 └── assets\           Imported originals
 ~~~
 
+### Automatic backups
+
+Under **Settings → Automatic backups**, choose **Hourly** or **Daily** for the current workspace. The default is **Off**. While Atlas is open, it checks for a due snapshot after startup and on a timer. It saves committed work, including library originals, and skips unchanged data after checking the previous copy. It keeps three automatic snapshots per workspace under `%LOCALAPPDATA%\local.afterlife.atlas.stage05\automatic\<workspace>\`. Restored workspaces have separate schedules and histories. Turning backups off keeps existing copies.
+
+Automatic copies share the drive with the originals. Keep a manual copy on another drive and allow room for an additional full snapshot while a backup is in progress. Automatic rotation leaves manual backups alone.
+
 ### Back up and recover a workspace
 
 1. Save your brief and finish any open editors. Choose **Back up** in the header. Wait for the saved path in the status bar.
 2. Keep the entire `backup-<number>` folder together. It contains the database, imported originals and a checksum manifest. Atlas stores backups beside `workspace`. Copy a completed backup to another drive for protection against disk failure.
-3. Choose **Restore to a new folder** and select a backup by date. On a new PC, first copy the complete backup folder into `%LOCALAPPDATA%\local.afterlife.atlas.stage05\` beside `workspace`. Keep its original folder name.
+3. Choose **Restore to a new folder** and select a manual or automatic backup by date. On a new PC, first copy the complete backup folder into `%LOCALAPPDATA%\local.afterlife.atlas.stage05\` beside `workspace`. Keep its original folder name.
 4. Choose **Restore**, then **Open**. Atlas checks the files and opens the recovered copy in a separate window. Check the title bar for `restored-<number>` before editing. If verification fails, keep the damaged copy and select an earlier backup.
 5. The usual shortcut still opens your original workspace. To reopen the same recovered copy later, run `.\Atlas.exe --open=restored-123` from the executable directory in PowerShell, replacing `restored-123` with the exact folder name shown after recovery.
 

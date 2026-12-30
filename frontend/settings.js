@@ -1,5 +1,17 @@
 'use strict';
 const englishText={
+ 'Экспорт':'Export','Экспорт доски':'Export board','Изображение':'Image','Одна страница':'One page',
+ 'Вся доска без сетки и элементов управления':'Entire board without grid or controls',
+ 'Автокопии':'Automatic backups','Выкл.':'Off','Каждый час':'Hourly','Раз в сутки':'Daily',
+ 'Пока Atlas открыт, сохраняются три последние версии на этом диске.':'While Atlas is open, keep the last three backups on this drive.',
+ 'Последняя автокопия · ':'Last automatic backup · ','Автокопия · ':'Automatic · ','Вручную · ':'Manual · ',
+ 'Создаю автокопию…':'Backing up…','Завершаю резервное копирование…':'Finishing backup…',
+ 'Не удалось создать автокопию.':'Automatic backup failed.','Проверьте оригиналы и свободное место.':'Check your originals and available disk space.',
+ 'Проверить обновления':'Check for updates','Релизы ↗':'Releases ↗','Проверяю GitHub…':'Checking GitHub…',
+ 'Доступна версия ':'Update available · ','Обновлений нет':'No updates available',
+ 'Не удалось проверить обновления. Попробуйте позже.':'Unable to check for updates. Try again later.',
+ 'Слишком много запросов. Попробуйте позже.':'Too many requests. Try again later.',
+ 'Сообщить об ошибке ↗':'Report a bug ↗','Предложить идею ↗':'Suggest a feature ↗',
  'Об Atlas':'About Atlas',
  'Оригиналы в библиотеке':'Library originals','Открыть папку данных':'Open data folder',
  'Уже в библиотеке: ':'Already in library: ','Недоступно файлов: ':'Unavailable files: ',
@@ -136,12 +148,13 @@ function renderStorage(){
 }
 document.querySelector('#settingsButton').onclick=async()=>{
  preferences.showModal();
+ q('#atlasVersion').textContent=model.version?'v'+model.version:'';
  q('#aboutStatus').textContent='';q('#librarySize').textContent='…';
  try{storageInfo=await invoke('library_info');renderStorage();}
  catch(error){q('#aboutStatus').textContent=tr('Ошибка: ')+tr(String(error));}
 };
-for(const [id,cmd] of [['dataFolder','open_data'],['githubLink','open_repository']]){
- document.getElementById(id).onclick=()=>invoke(cmd).catch(error=>q('#aboutStatus').textContent=tr('Ошибка: ')+tr(String(error)));
+for(const [id,page] of [['dataFolder',null],['githubLink','home'],['reportBug','bug'],['sendIdea','idea'],['releasesLink','releases']]){
+ document.getElementById(id).onclick=()=>invoke(page?'open_repository':'open_data',{page}).catch(error=>q('#aboutStatus').textContent=tr('Ошибка: ')+tr(String(error)));
 }
 document.querySelector('#dismiss').onclick=()=>preferences.close();
 document.querySelector('#language').onchange=e=>{

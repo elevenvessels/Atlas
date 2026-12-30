@@ -372,6 +372,7 @@ const spaceMap=(()=>{
 })();
 invoke('snapshot').then(data=>{
  model=data;
+ startServices();
  for(const row of data.map_state){
   emojiCache.set(row.board,row.emoji);mapPositions.set(row.board,row);
  }

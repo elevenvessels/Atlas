@@ -1,20 +1,36 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Atlas · Мудборд</title><link rel="stylesheet" href="atlas.css"><script defer src="settings.js"></script><script defer src="atlas.js"></script><script defer src="board.js"></script><link rel="stylesheet" href="map.css"><script defer src="map.js"></script><link rel="stylesheet" href="controls.css"><script defer src="controls.js"></script><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="space.css"></head>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Atlas · Мудборд</title><link rel="stylesheet" href="atlas.css"><script defer src="settings.js"></script><script defer src="atlas.js"></script><script defer src="board.js"></script><script defer src="export.js"></script><script defer src="services.js"></script><link rel="stylesheet" href="map.css"><script defer src="map.js"></script><link rel="stylesheet" href="controls.css"><script defer src="controls.js"></script><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="space.css"></head>
 <body class="home"><header><strong class="brand">ATLAS</strong>
 <button id="home" data-icon title="Карта"><span>Карта</span></button><select id="spaces" aria-label="Пространства" disabled></select><button id="new" disabled data-icon title="Пространство"><span>Пространство</span></button>
-<span class="spacer"></span><button id="backup" disabled data-icon title="Создать копию"><span>Создать копию</span></button>
+<span class="spacer"></span>
+<button id="exportButton" data-icon aria-label="Экспорт доски" title="Экспорт доски" aria-haspopup="dialog"><span>Экспорт</span></button>
+<button id="backup" disabled data-icon title="Создать копию"><span>Создать копию</span></button>
 <button id="restore" disabled data-icon title="Восстановить в новую папку"><span>Восстановить в новую папку</span></button><button id="shortcuts" title="Горячие клавиши" aria-label="Горячие клавиши">?</button><button id="settingsButton" data-icon aria-label="Настройки" title="Настройки"></button></header>
+<dialog id="exportDialog" aria-labelledby="exportTitle">
+<div class="row"><h2 id="exportTitle">Экспорт доски</h2><button id="cancelExport" data-icon aria-label="Закрыть"></button></div>
+<p>Вся доска без сетки и элементов управления</p>
+<div class="row"><button id="savePNG"><strong>PNG</strong><small>Изображение</small></button>
+<button id="savePDF"><strong>PDF</strong><small>Одна страница</small></button></div>
+</dialog>
 <dialog id="settings" aria-labelledby="settingsHeading">
 <div class="row"><h2 id="settingsHeading">Настройки</h2><button id="dismiss" data-icon aria-label="Закрыть"></button></div>
 <div class="row language"><label for="language">Язык</label><select id="language"><option value="ru">Русский</option><option value="en">English</option></select></div>
 <label class="gridSetting"><span>Видимость сетки</span><input id="gridOpacity" type="range" min="0" max="100" value="12" autocomplete="off"><output for="gridOpacity" id="gridValue"></output></label>
 <h3>Тёмные темы</h3><div class="themes" id="dark"></div>
 <h3>Светлые темы</h3><div class="themes" id="light"></div>
+<div class="aboutPanel backupPanel">
+<div class="row"><label for="autoBackup">Автокопии</label>
+<select id="autoBackup" disabled><option value="0">Выкл.</option><option value="1">Каждый час</option><option value="24">Раз в сутки</option></select></div>
+<small id="autoHint" hidden>Пока Atlas открыт, сохраняются три последние версии на этом диске.</small>
+<small id="autoStatus" role="status"></small>
+</div>
 <div class="aboutPanel">
 <div class="row"><strong class="brand">Об Atlas</strong><small id="atlasVersion"></small></div>
-<div class="row"><span>Atlas by Afterlife</span><button id="githubLink">GitHub ↗</button></div>
+<div class="row updateRow"><button id="checkUpdate" disabled>Проверить обновления</button><button id="releasesLink">Релизы ↗</button></div>
+<small id="updateStatus" role="status"></small>
 <div class="row"><span>Оригиналы в библиотеке</span><output id="librarySize">…</output></div>
 <button id="dataFolder">Открыть папку данных</button><small id="aboutStatus" role="status"></small>
+<div class="row feedbackRow"><button id="reportBug">Сообщить об ошибке ↗</button><button id="sendIdea">Предложить идею ↗</button><button id="githubLink">GitHub ↗</button></div>
 </div>
 </dialog>
 <dialog id="spaceMenu" aria-label="Действия с пространством">

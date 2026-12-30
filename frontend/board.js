@@ -130,14 +130,16 @@ window.atlasClose=async()=>{
   catch(e){
    if(!await decide(dirty&&journal()?'Закрыть с черновиком?':'Закрыть без сохранения?','Закрыть Atlas',tr(String(e))))return;
   }
+  await automaticCopies.finish();
   await invoke('finish_close');
  }catch(e){show(tr('Ошибка: ')+tr(String(e)));}
  finally{closing=false;title.disabled=brief.disabled=false;}
 };
 async function recover(){
+ await automaticCopies.finish();
  const ids=await invoke('backups');
  if(!ids.length)return show(tr('Нет резервных копий'));
- const options=ids.map(id=>new Option(new Date(Number(BigInt(id)/1000000n)).toLocaleString(document.documentElement.lang),id));
+ const options=ids.map(id=>new Option(backupLabel(id),id));
  const choice=await decide('Восстановить копию','Восстановить','',options);
  if(!choice)return;
  const path=await invoke('archive',{restore:true,choice});
@@ -151,7 +153,11 @@ async function workspace(action){
  pending=true;controls.forEach(el=>el.disabled=true);
  try{
   await save();
-  if(action==='map')await spaceMap.transition(spaceMap.show);
+  if(action==='map')await spaceMap.transition(()=>{
+   library(false);clearBoard();clearImages(lib);rows.clear();
+   referenceImage?.remove();referenceImage=null;
+   spaceMap.show();
+  });
   if(action==='switch')enter(next);
   if(action==='board')await spaceMap.transition(()=>tab(false),q('#boardTab'));
   if(action==='create'){
@@ -164,6 +170,7 @@ async function workspace(action){
   if(action==='save')show(tr('Бриф сохранён.'),true);
   if(action==='restore')await recover();
   if(action==='backup'){
+   await automaticCopies.finish();
    await persistMap(model.spaces.map(s=>s.id));
    show(tr('Копия сохранена: ')+await invoke('archive',{restore:false}));
   }
@@ -279,6 +286,7 @@ canvas.oncontextmenu=e=>{
   action('Сгруппировать',()=>toggleGroupTool(true));
   action('Палитра',()=>paletteMode(0));
   action('Показать всё',()=>q('#fit').click(),'Ctrl + 0');
+  action('Экспорт доски',()=>q('#exportButton').click());
   action('Горячие клавиши',showKeys,'?');
  }else{
   if(!cluster&&rows.length===1){
@@ -534,7 +542,7 @@ function stretchFrame(start,limit,edge,dx,dy){
  return {x:left,y:top,w:(edge.includes('e')?Math.max(right+dx,limit.x+limit.w):right)-left,
   h:(edge.includes('s')?Math.max(bottom+dy,limit.y+limit.h):bottom)-top};
 }
-function paintGroups(c){
+function paintGroups(c,viewportWidth,viewportHeight){
 
  const groups=new Map(),empties=new Map(boardEmpties().map(p=>[p.cluster,p]));
  if(frameDraft)empties.set(frameDraft.cluster,frameDraft);
@@ -582,6 +590,14 @@ function paintGroups(c){
    for(const el of [f.box,f.tag])el.style.setProperty('--group-color',color<0?'var(--accent)':frameHex(color));
   }
   const rect=f.rect;
+  const far=rect.x>viewportWidth+80||rect.y>viewportHeight+80||
+   rect.x+Math.max(90,rect.w)< -80||rect.y+rect.h< -80;
+  if(f.far!==far){
+   f.far=far;f.tag.style.visibility=f.box.style.visibility=far?'hidden':'';
+  }
+  const name=p.label||tr('Группа')+' '+id;
+  if(f.tag.textContent!==name)f.tag.textContent=name;
+  if(far)continue;
   boxStyle(f.box,rect.x,rect.y,rect.w,rect.h);
   const radius=labelDialog.open&&editingGroup===id?Number(frameRadius.value):p.frame?.[5]??19;
   f.box.style.borderRadius=radius+'px';
@@ -589,8 +605,6 @@ function paintGroups(c){
   f.box.classList.toggle('accepting',gesture?.destination?.cluster===id);
   f.tag.classList.toggle('accepting',gesture?.destination?.cluster===id);
   f.tag.dataset.member=p.asset;f.box.dataset.cluster=id;
-  const name=p.label||tr('Группа')+' '+id;
-  if(f.tag.textContent!==name)f.tag.textContent=name;
   f.tag.title=name+' · '+tr('Название и цвет группы');
   Object.assign(f.tag.style,{left:(rect.x-5)+'px',top:(rect.y-30)+'px',maxWidth:Math.min(340,Math.max(80,rect.w))+'px'});
  }
@@ -913,43 +927,71 @@ function paintNote(p){
   entry.ratio=entry.text.offsetHeight/240;
  }
 }
+// Keep layout and note metrics for selection, snapping and export even offscreen.
+// Images load once for measurement, then only inside the padded viewport.
+const imageRatios=new Map();
+function updateVisibility(view,x,y,width,w,h){
+ const far=x>w+200||y>h+200||x+width< -200||y+width*view.ratio< -200;
+ if(view.far===far)return !far;
+ view.far=far;
+ const {item,img}=view;
+ item.style.visibility=far?'hidden':'';
+ if(img){
+  if(far&&view.measured){
+   nearby.delete(item);releaseOriginal(item);releaseImage(img);
+  }else{
+   if(far)nearby.delete(item);else nearby.add(item);
+   if(!previews.get(view.asset.id)?.has(img))requestImage(img,view.asset.id);
+  }
+ }
+ return !far;
+}
 function draw(){
  const c=camera();
  if(!c||canvas.hidden)return;
+ const w=canvas.clientWidth,h=canvas.clientHeight;
  scheduleQuality();
- q('#percent').textContent=Math.round(100*c.z)+'%';
+ const percent=q('#percent'),value=Math.round(100*c.z)+'%';
+ if(percent.textContent!==value)percent.textContent=value;
  const step=24*c.z;
  canvas.style.backgroundSize=step+'px '+step+'px';
  canvas.style.backgroundPosition=c.x+'px '+c.y+'px';
- for(const [id,{item,p,caption}] of cards){
-  const x=p.x*c.z+c.x;
-  const view=cards.get(id),top=p.y*c.z+c.y,width=p.width*c.z;
+ let selectedCard;
+ for(const [id,view] of cards){
+  const {item,p}=view;
+  const x=p.x*c.z+c.x,top=p.y*c.z+c.y,width=p.width*c.z;
+  if(!updateVisibility(view,x,top,width,w,h))continue;
   if(view.left!==x){view.left=x;item.style.left=x+'px';}
   if(view.top!==top){view.top=top;item.style.top=top+'px';}
+  const resized=view.width!==width||view.height!==width*view.ratio;
   if(view.width!==width){view.width=width;item.style.width=width+'px';}
-  item.classList.toggle('locked',!!p.locked);
-  item.classList.toggle('chosen',pickedIds.has(id));
-  item.classList.toggle('multi',pickedIds.size>1&&pickedIds.has(id));
-  if(p.style===128){
-   item.style.height=width*view.ratio+'px';
-   view.row.style.borderRadius=width*view.ratio*view.radius/100+'px';
-  }else if(id<0){
-   const note=cards.get(id);
-   note.text.style.transform='scale('+(p.width*c.z/240)+')';
-   item.style.height=(p.width*c.z*note.ratio)+'px';
-   continue;
+  if(resized){
+   view.height=width*view.ratio;
+   item.style.height=view.height+'px';
+   if(id<0&&p.style!==128)view.text.style.transform='scale('+(width/240)+')';
   }
-  if(chosen===id&&pickedIds.size===1){
-   const y=p.y*c.z+c.y;
-   caption.hidden=x+item.offsetWidth<0||x>canvas.clientWidth||y+item.offsetHeight<0||y>canvas.clientHeight;
-   if(caption.hidden)continue;
-   caption.style.left=(clamp(x,6,canvas.clientWidth-caption.offsetWidth-6)-x)+'px';
-   const bottom=y+item.offsetHeight+13;
-   const top=(view.linked&&y>caption.offsetHeight+80)||bottom+caption.offsetHeight>canvas.clientHeight-12?y-caption.offsetHeight-12:bottom;
-   caption.style.top=(clamp(top,64,canvas.clientHeight-caption.offsetHeight-8)-y)+'px';
+  if(p.style===128&&(resized||view.paintedRow!==view.row||view.paintedRadius!==view.radius)){
+   view.row.style.borderRadius=view.height*view.radius/100+'px';
+   view.paintedRow=view.row;view.paintedRadius=view.radius;
+  }
+  const picked=pickedIds.has(id),multi=picked&&pickedIds.size>1;
+  if(view.locked!==!!p.locked)item.classList.toggle('locked',view.locked=!!p.locked);
+  if(view.picked!==picked)item.classList.toggle('chosen',view.picked=picked);
+  if(view.multi!==multi)item.classList.toggle('multi',view.multi=multi);
+  if(chosen===id&&!multi&&view.caption)selectedCard=view;
+ }
+ if(selectedCard){
+  const {left:x,top:y,width,height,caption,linked}=selectedCard;
+  caption.hidden=x+width<0||x>w||y+height<0||y>h;
+  if(!caption.hidden){
+   const cw=caption.offsetWidth,ch=caption.offsetHeight;
+   const bottom=y+height+13;
+   const top=(linked&&y>ch+80)||bottom+ch>h-12?y-ch-12:bottom;
+   caption.style.left=(clamp(x,6,w-cw-6)-x)+'px';
+   caption.style.top=(clamp(top,64,h-ch-8)-y)+'px';
   }
  }
- paintGroups(c);
+ paintGroups(c,w,h);
  if(pickedIds.size>1){
   const b=bounds(pickedItems());
   canvas.classList.toggle('wholeGroup',groupAction.classList.contains('splitGroup'));
@@ -1037,9 +1079,7 @@ function fit(only=null,smooth=false){
   const [,x,y,width,height]=p.frame;
   list.push({p:{x,y,width},ratio:height/width});
  }
- const x=Math.min(...list.map(({p})=>p.x)),y=Math.min(...list.map(({p})=>p.y));
- const w=Math.max(...list.map(({p})=>p.x+p.width))-x;
- const h=Math.max(...list.map(({p,ratio})=>p.y+p.width*ratio))-y;
+ const {x,y,w,h}=bounds(list);
  const room=Math.max(40,canvas.clientHeight-(only?105:0));
  const z=Math.min(Array.isArray(only)?6:only?1:1.5,Math.max(1,canvas.clientWidth-64)/w,Math.max(1,room-64)/h);
  const end={x:(canvas.clientWidth-w*z)/2-x*z,y:(room-h*z)/2-y*z,z};
@@ -1059,7 +1099,7 @@ canvas.onwheel=e=>{
  const r=canvas.getBoundingClientRect();
  zoom(Math.exp(-clamp(e.deltaY,-240,240)*.002),e.clientX-r.left,e.clientY-r.top);
 };
-function centerOnResize(){
+function centerOnResize(render=true){
  const c=camera(),w=canvas.clientWidth,h=canvas.clientHeight;
  if(!c||!w||!h||canvas.hidden)return;
  if(c.viewport){
@@ -1067,7 +1107,7 @@ function centerOnResize(){
   c.x+=(w-c.viewport.w)/2;
   c.y+=(h-c.viewport.h)/2;
  }
- c.viewport={w,h};draw();
+ c.viewport={w,h};if(render)draw();
 }
 new ResizeObserver(centerOnResize).observe(canvas);
 // Keep the low-resolution image for layout. Decode originals only near the viewport.
@@ -1096,8 +1136,10 @@ function scheduleQuality(){
    if(entry?.item!==item||!item.isConnected)continue;
    const {p,ratio}=entry,w=p.width*c.z,h=w*ratio;
    const x=p.x*c.z+c.x,y=p.y*c.z+c.y;
+   const edge=Math.max(w,h)*devicePixelRatio;
+   if(edge<=288)continue;
    const distance=Math.hypot(Math.max(x-cx,cx-x-w,0),Math.max(y-cy,cy-y-h,0));
-   candidates.push({item,distance,edge:Math.max(w,h)*devicePixelRatio});
+   candidates.push({item,distance,edge});
   }
   const plan=qualityPlan(candidates);
   originalQueue.clear();
@@ -1138,10 +1180,12 @@ async function loadOriginal(item){
   await image.decode();
   if(originals.get(item)!==image)return;
   const entry=cards.get(Number(item.dataset.asset));
+  const firstMeasurement=!entry.measured;
+  entry.measured=true;
   entry.ratio=image.naturalHeight/image.naturalWidth;
-  item.style.aspectRatio=image.naturalWidth+' / '+image.naturalHeight;
+  imageRatios.set(id,entry.ratio);
   item.append(image);item.classList.add('sharp');
-  if(entry.p.cluster||pickedIds.has(entry.p.asset))draw();
+  if(firstMeasurement&&!gesture&&!camera().touched)fit();else draw();
  }catch(error){
   if(originals.get(item)===image){releaseOriginal(item);show(tr('Не удалось показать файл: ')+tr(String(error)));}
  }
@@ -1155,19 +1199,12 @@ function pumpOriginals(){
   loadOriginal(item).finally(()=>{decoding--;pumpOriginals();});
  }
 }
-const visibleCards=new IntersectionObserver(entries=>{
- for(const {target,isIntersecting} of entries){
-  if(isIntersecting&&target.isConnected)nearby.add(target);
-  else{nearby.delete(target);releaseOriginal(target);}
- }
- scheduleQuality();
-},{root:canvas,rootMargin:'100px'});
 function clearBoard(){
  if(paletteTarget!==null)paletteMode(null);
  handLocked=false;releaseSpace();
  clusterFrames.clear();toggleGroupTool(false);
  pickedIds.clear();chosen=null;
- selectedEmpty=0;visibleCards.disconnect();nearby.clear();cancelAnimationFrame(fitFrame);fitFrame=0;
+ selectedEmpty=0;nearby.clear();cancelAnimationFrame(fitFrame);fitFrame=0;
  for(const {item} of cards.values())releaseOriginal(item);
  clearImages(canvas);cards.clear();
 }
@@ -1178,7 +1215,7 @@ function paintBoard(animate=false){
  const present=new Set(placements.map(p=>p.asset));
  for(const [id,entry] of cards){
   if(present.has(id)&&entry.p.board===board)continue;
-  visibleCards.unobserve(entry.item);nearby.delete(entry.item);releaseOriginal(entry.item);
+  nearby.delete(entry.item);releaseOriginal(entry.item);
   clearImages(entry.item);entry.item.remove();cards.delete(id);
  }
  setPicked([...pickedIds].filter(id=>cards.has(id)));
@@ -1187,7 +1224,7 @@ function paintBoard(animate=false){
  const initial=!camera();
  if(initial)cameras.set(board,{x:0,y:0,z:1});
  const current=camera();
- centerOnResize();
+ centerOnResize(false);
  for(const p of placements){
   if(p.style===128){paintStrip(p);continue;}
   if(p.asset<0){
@@ -1205,7 +1242,8 @@ function paintBoard(animate=false){
    continue;
   }
   const item=document.createElement('div');item.className='card';item.dataset.image='';item.dataset.asset=p.asset;
-  const img=imageFor(a,true);img.alt=a.name;
+  const img=new Image();img.alt=a.name;img.draggable=false;img.dataset.id=a.id;
+  const known=imageRatios.get(a.id);
   const caption=document.createElement('div');caption.className='caption';
   const name=document.createElement('strong');name.textContent=a.name;name.title=a.name;
   const copy=document.createElement('div');copy.className='captionCopy';
@@ -1216,28 +1254,33 @@ function paintBoard(animate=false){
   remove.onclick=()=>removeBoardItems([p.asset]);
   caption.append(copy,change,remove);
   const handle=document.createElement('span');handle.className='handle';handle.title=tr('Изменить размер');
-  const entry={linked:linkedImages.has(p.asset),asset:a,item,p,caption,ratio:1,change,name,description,img};
+  const entry={linked:linkedImages.has(p.asset),asset:a,item,p,caption,ratio:known||1,measured:!!known,change,name,description,img};
   cards.set(p.asset,entry);
+  let entering=animate;
   img.onload=()=>{
-   if(cards.get(p.asset)!==entry)return;
-   if(animate&&item.isConnected){
+   if(cards.get(p.asset)!==entry||!img.naturalWidth)return;
+   if(entering&&item.isConnected){
+    entering=false;
     item.classList.add('justAdded');
     setTimeout(()=>item.classList.remove('justAdded'),260);
    }
+   if(entry.measured)return;
+   entry.measured=true;
    entry.ratio=img.naturalHeight/img.naturalWidth;
-   visibleCards.observe(item);
-   if(initial&&current===camera()&&!gesture&&!current.touched){
-    if(!fitFrame)fitFrame=requestAnimationFrame(()=>{
-     fitFrame=0;if(current===camera()&&!gesture&&!current.touched)fit();
-    });
-   }
-   else if(p.cluster||pickedIds.has(p.asset))draw();
+   imageRatios.set(a.id,entry.ratio);
+   if(entry.far)entry.far=undefined;
+   if(!fitFrame)fitFrame=requestAnimationFrame(()=>{
+    fitFrame=0;
+    if(current!==camera()||canvas.hidden)return;
+    if(initial&&!gesture&&!current.touched)fit();
+    else draw();
+   });
   };
   item.append(img,handle,caption);canvas.append(item);
  }
  setPicked([...pickedIds].filter(id=>cards.has(id)));
  refreshPaletteLabels();
- if(initial&&(placements.length||boardEmpties().length)&&placements.every(p=>p.asset<0))fit();
+ if(initial&&(placements.length||boardEmpties().length))return fit();
  if(!cards.size&&!boardEmpties().length){
   const empty=document.createElement('p');empty.className='empty';empty.textContent=tr('Перетащите файл из проводника, вставьте через Ctrl + V или откройте библиотеку');canvas.append(empty);
  }
