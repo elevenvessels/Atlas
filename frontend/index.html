@@ -1,11 +1,18 @@
 <!doctype html>
-<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Atlas · Мудборд</title><link rel="stylesheet" href="atlas.css"><script defer src="settings.js"></script><script defer src="atlas.js"></script><script defer src="board.js"></script><script defer src="presentation.js"></script><script defer src="export.js"></script><script defer src="services.js"></script><link rel="stylesheet" href="map.css"><script defer src="map.js"></script><link rel="stylesheet" href="controls.css"><script defer src="controls.js"></script><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="space.css"></head>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Atlas · Мудборд</title><link rel="stylesheet" href="atlas.css"><script defer src="settings.js"></script><script defer src="atlas.js"></script><script defer src="board.js"></script><script defer src="presentation.js"></script><script defer src="export.js"></script><script defer src="services.js"></script><link rel="stylesheet" href="map.css"><script defer src="map.js"></script><link rel="stylesheet" href="controls.css"><script defer src="controls.js"></script><link rel="stylesheet" href="settings.css"><link rel="stylesheet" href="space.css"><script defer src="find.js"></script></head>
 <body class="home"><header><strong class="brand">ATLAS</strong>
 <button id="home" data-icon title="Карта"><span>Карта</span></button><select id="spaces" aria-label="Пространства" disabled></select><button id="new" disabled data-icon title="Пространство"><span>Пространство</span></button>
 <span class="spacer"></span>
+<button id="findAll" aria-label="Поиск по всему Atlas" title="Поиск по всему Atlas · Ctrl+K" aria-keyshortcuts="Control+k">
+<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button>
 <button id="exportButton" data-icon aria-label="Экспорт пространства" title="Экспорт пространства" aria-haspopup="dialog"><span>Экспорт</span></button>
 <button id="backup" disabled data-icon title="Создать копию"><span>Создать копию</span></button>
 <button id="restore" disabled data-icon title="Восстановить в новую папку"><span>Восстановить в новую папку</span></button><button id="shortcuts" title="Горячие клавиши" aria-label="Горячие клавиши">?</button><button id="settingsButton" data-icon aria-label="Настройки" title="Настройки"></button></header>
+<dialog id="findDialog" aria-labelledby="findTitle">
+<div class="row"><h2 id="findTitle">Поиск по всему Atlas</h2><button id="findClose" aria-label="Закрыть">×</button></div>
+<input id="findInput" type="search" autocomplete="off" autofocus placeholder="Введите запрос" aria-labelledby="findTitle">
+<small id="findStatus" role="status"></small><div id="findList"></div>
+</dialog>
 <dialog id="exportDialog" aria-labelledby="exportTitle">
 <div class="row"><h2 id="exportTitle">Экспорт пространства</h2><button id="cancelExport" data-icon aria-label="Закрыть"></button></div>
 <p id="rasterHint">PNG и PDF · Вся доска без сетки и элементов управления</p>

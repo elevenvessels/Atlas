@@ -1,5 +1,11 @@
 'use strict';
 const englishText={
+ 'Поиск по всему Atlas':'Search Atlas','Поиск по всему Atlas · Ctrl+K':'Search Atlas · Ctrl+K',
+ 'Пространства, брифы, заметки и теги':'Spaces, briefs, notes and tags','Введите запрос':'Type to search',
+ 'Теги':'Tags','Нет совпадений':'No results','Показать ещё':'Show more',
+ 'GitHub не ответил за 10 секунд. Повторите попытку.':'GitHub did not respond within 10 seconds. Try again.',
+ 'Нет подключения к сети.':'You are offline.',
+ 'Не удалось прочитать версии GitHub.':'Could not read GitHub release versions.',
  'Экспорт пространства':'Export space',
  'PNG и PDF · Вся доска без сетки и элементов управления':'PNG and PDF · Entire board without grid or controls',
  'Бриф и мудборд · Интерактивный просмотр':'Brief and moodboard · Interactive presentation',

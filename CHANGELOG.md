@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.0-alpha.3
+
+- Search spaces, briefs, notes and library tags from anywhere with Ctrl + K. Jump to the matching text, board note or asset.
+- Show the installed version when up to date and distinguish offline, timeout and unreadable release responses.
+
 ## 0.1.0-alpha.2
 
 - Share a brief and moodboard as one interactive HTML file that opens offline in a browser.

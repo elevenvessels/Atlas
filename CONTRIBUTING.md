@@ -25,6 +25,7 @@ Run from the repository root with a recent Node.js release and Rust installed.
 node checks/static.mjs
 node checks/export.mjs
 node checks/services.mjs
+node checks/find.mjs
 node checks/presentation.mjs
 node checks/board-drafts.mjs
 node checks/board-grid.mjs

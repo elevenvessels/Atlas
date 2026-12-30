@@ -464,3 +464,15 @@ main:not(:has(#split:active)){transition:grid-template-columns 320ms cubic-bezie
 @media(max-width:1260px){header #exportButton span,header #restore span,header #backup span{display:none}}
 
 #canvas .card[data-image]>img{height:100%;width:100%}
+
+#findAll{padding:7px;background:transparent;border-color:transparent;color:var(--muted)}
+#findAll:hover{color:var(--accent);background:var(--tint)}
+#findDialog{width:min(560px,94vw);max-height:88vh;overflow:auto}
+#findClose{font-size:20px;line-height:1;padding:6px 10px}
+#findInput{width:100%;margin:12px 0 6px;background:var(--well);border:1px solid var(--edge);border-radius:11px;color:var(--ink);padding:12px}
+#findStatus,#findList small{color:var(--muted)}
+#findList{max-height:50vh;overflow:auto;margin-top:8px;padding:4px}
+#findList button{width:100%;display:grid;justify-items:start;gap:3px;text-align:left;background:transparent;border-color:transparent;grid-template-columns:minmax(0,1fr);padding:10px}
+#findList button:is(:hover,:focus-visible){background:var(--tint);border-color:var(--accent)}
+#findList :is(span,small){max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#findList mark{background:var(--tint);color:var(--accent);font-weight:700}

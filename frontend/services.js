@@ -37,7 +37,8 @@ function latestAtlasRelease(installed,releases){
 const checkUpdate=q('#checkUpdate');
 let updateMessage='',updateTag='';
 function renderUpdate(){
- q('#updateStatus').textContent=tr(updateMessage)+updateTag;
+ q('#updateStatus').textContent=tr(updateMessage)+updateTag+
+  (updateMessage==='Обновлений нет'?' · v'+model.version:'');
  q('#releasesLink').classList.toggle('primary',!!updateTag);
 }
 bindings.push(renderUpdate);
@@ -54,7 +55,10 @@ checkUpdate.onclick=async()=>{
   updateTag=latestAtlasRelease(model.version,await response.json());
   updateMessage=updateTag?'Доступна версия ':'Обновлений нет';
  }catch(e){
-  updateMessage=['429','403'].includes(e.message)?'Слишком много запросов. Попробуйте позже.':'Не удалось проверить обновления. Попробуйте позже.';
+  updateMessage=controller.signal.aborted?'GitHub не ответил за 10 секунд. Повторите попытку.':
+   globalThis.navigator?.onLine===false?'Нет подключения к сети.':
+   ['version','releases'].includes(e.message)||e.name==='SyntaxError'?'Не удалось прочитать версии GitHub.':
+   ['429','403'].includes(e.message)?'Слишком много запросов. Попробуйте позже.':'Не удалось проверить обновления. Попробуйте позже.';
  }finally{
   clearTimeout(timer);checkUpdate.disabled=false;renderUpdate();
  }

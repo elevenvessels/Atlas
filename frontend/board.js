@@ -289,7 +289,7 @@ const helpDialog=q('#helpDialog'),boardMenu=q('#boardMenu');
 function showKeys(){
  const keys=q('#keyList');keys.replaceChildren();
  for(const [name,shortcut] of [
-  ['Показать всё','Ctrl + 0'],['Приблизить выделение','F'],['Дублировать','Ctrl + D'],
+  ['Поиск по всему Atlas','Ctrl + K'],['Показать всё','Ctrl + 0'],['Приблизить выделение','F'],['Дублировать','Ctrl + D'],
   ['Перемещение по доске','H / '+tr('Удерживать пробел')],['Без привязки','Alt + '+tr('Перетаскивание')],
   ['Выделить несколько','Shift + '+tr('Клик')],['Сгруппировать','Ctrl + G'],['Разгруппировать','Ctrl + Shift + G'],
   ['Отменить действие','Ctrl + Z'],['Повторить действие','Ctrl + Shift + Z'],['Удалить с доски','Del'],

@@ -97,6 +97,12 @@ assert.equal(cards.get(1).picked,true)
 assert(previews.has(1))
 if(process.argv.includes('--live')){
  sandbox.fetch=fetch;sandbox.setTimeout=setTimeout;sandbox.clearTimeout=clearTimeout
+ sandbox.model.version='0.1.0-alpha.1'
+ await q('#checkUpdate').onclick()
+ const available=q('#updateStatus').textContent
+ assert.match(available,/^Доступна версия v/)
+ console.log('PASS installed alpha.1',available)
+ sandbox.model.version=JSON.parse(readFileSync(new URL('../tauri.conf.json',import.meta.url),'utf8')).version
  await q('#checkUpdate').onclick()
  const status=q('#updateStatus').textContent
  assert.match(status,/^(Обновлений нет|Доступна версия )/)

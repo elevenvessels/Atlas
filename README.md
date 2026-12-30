@@ -18,7 +18,7 @@ Atlas is a desktop workspace for designers, illustrators and art directors. Keep
 
 ## Install on Windows
 
-Atlas targets Windows 11 x64. Download the [Atlas 0.1.0-alpha.2 installer and checksum](https://github.com/elevenvessels/Atlas/releases/tag/v0.1.0-alpha.2). Back up your work before updating.
+Atlas targets Windows 11 x64. Download the [Atlas 0.1.0-alpha.3 installer and checksum](https://github.com/elevenvessels/Atlas/releases/tag/v0.1.0-alpha.3). Back up your work before updating.
 
 1. Close Atlas. Run the x64 MSI from your chosen release. The installer requires the Microsoft Edge WebView2 Runtime. This build is unsigned. Verify the source and checksum before installing.
 2. Choose a writable installation folder (default `%LOCALAPPDATA%\Atlas`). Optionally enable the desktop shortcut. The wizard is in Russian and installs for the current Windows user.
@@ -48,6 +48,10 @@ Drop PNG, JPEG or WebP files from Explorer, paste an image or drag one from the 
 Choose **Palette** and click an image to extract up to six colors. The strip follows the image when you move or resize it. Click a swatch to copy its HEX value. Double-click the strip to set the color count (1–12), height and corner radius. Drag swatches to reorder them or use Shift + Left/Right. Select a swatch, choose the eyedropper and click the linked image to replace the color. Save to apply the changes.
 
 Right-click a space on the map to rename it. On a board, right-click an item, a group name or the background to see available actions. Duplicating an image creates another placement of the same library asset. Copies share a name, tags and description. Each placement has its own size, position and lock.
+
+### Search Atlas
+
+Press **Ctrl + K** or click the magnifying glass in the header to search space names, briefs, board notes and library tags. Use the arrow keys and Enter to open a match. Atlas selects matching brief text, centers notes on the board and opens tagged assets in the library editor.
 
 ### Share a space offline
 
@@ -93,7 +97,7 @@ Guides show matching edges, centers and gaps as you drag. Drop an image back ont
 
 ## Build on Windows
 
-This is a **0.1.0-alpha.2 build** targeting Windows 11 x64. The frontend is plain HTML, CSS and JavaScript embedded in the executable.
+This is a **0.1.0-alpha.3 build** targeting Windows 11 x64. The frontend is plain HTML, CSS and JavaScript embedded in the executable.
 
 Install the Visual Studio Build Tools with **Desktop development with C++** and a Windows SDK, a stable Rust MSVC toolchain, and the Microsoft Edge WebView2 Runtime.
 
