@@ -8,6 +8,7 @@ Start with the [Windows build instructions](README.md#build-on-windows). Keep ch
 | --- | --- |
 | [frontend/board.js](frontend/board.js) | Canvas gestures, groups, notes, snapping and undo |
 | [frontend/export.js](frontend/export.js) and [src/export.rs](src/export.rs) | Board rendering, PNG and PDF output |
+| [frontend/presentation.js](frontend/presentation.js) | Standalone HTML export and read-only viewer |
 | [frontend/services.js](frontend/services.js) | Update checks and automatic backup scheduling |
 | [frontend/atlas.js](frontend/atlas.js) | Library, asset editor and color tools |
 | [frontend/map.js](frontend/map.js) | Space navigation |
@@ -24,6 +25,13 @@ Run from the repository root with a recent Node.js release and Rust installed.
 node checks/static.mjs
 node checks/export.mjs
 node checks/services.mjs
+node checks/presentation.mjs
+node checks/board-drafts.mjs
+node checks/board-grid.mjs
+node checks/create-space.mjs
+node checks/escape-drag.mjs
+node checks/library-search.mjs
+node checks/recovery.mjs
 cargo test --locked --release --target x86_64-pc-windows-msvc
 ~~~
 

@@ -1,6 +1,10 @@
 # Changelog
 
-## 0.1.0-alpha.2 — Unreleased
+## 0.1.0-alpha.2
+
+- Share a brief and moodboard as one interactive HTML file that opens offline in a browser.
+- Confirm before discarding board edits. Cancel drags with Escape, keep library searches during imports and fade the grid when zoomed out.
+- Open a new space directly after creation. Retry recovery with an earlier backup if a copy fails verification.
 
 - Export the entire board to PNG or a single-page raster PDF, including frames, notes and palettes.
 - Schedule hourly or daily local backups per workspace, keep three automatic versions and restore a chosen version into a separate folder.

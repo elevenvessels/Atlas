@@ -71,11 +71,11 @@ for(let i=0;i<5000;i++){
  const id=i+1
  cards.set(id,{item,img:{id},asset:{id},p:{x:i%100*300,y:Math.floor(i/100)*300,width:210},measured:true,ratio:1})
 }
-const env={q,camera:()=>camera,canvas:{clientWidth:1200,clientHeight:800,style:{},classList:{remove:noop}},
+const env={q,camera:()=>camera,canvas:{clientWidth:1200,clientHeight:800,style:{setProperty:noop},classList:{remove:noop}},
  cards,nearby,previews,pickedIds,chosen:null,groupBox:{remove:noop},paintGroups:noop,scheduleQuality:noop,
  releaseOriginal:noop,releaseImage:img=>previews.delete(img.id),
  requestImage(img,id){loads++;previews.set(id,new Set([img]))}}
-const draw=runInNewContext(board.slice(board.indexOf('function updateVisibility'),board.indexOf('const pickedIds='))+';draw',env)
+const draw=runInNewContext(board.match(/const clamp=.*?;/)[0]+board.slice(board.indexOf('function updateVisibility'),board.indexOf('const pickedIds='))+';draw',env)
 draw()
 assert.equal(nearby.size,20)
 assert.equal(loads,20)

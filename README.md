@@ -18,7 +18,7 @@ Atlas is a desktop workspace for designers, illustrators and art directors. Keep
 
 ## Install on Windows
 
-Atlas targets Windows 11 x64. Download a published build from [Releases](https://github.com/elevenvessels/Atlas/releases). Back up your work before updating. This page also documents the upcoming 0.1.0-alpha.2 features.
+Atlas targets Windows 11 x64. Download the [Atlas 0.1.0-alpha.2 installer and checksum](https://github.com/elevenvessels/Atlas/releases/tag/v0.1.0-alpha.2). Back up your work before updating.
 
 1. Close Atlas. Run the x64 MSI from your chosen release. The installer requires the Microsoft Edge WebView2 Runtime. This build is unsigned. Verify the source and checksum before installing.
 2. Choose a writable installation folder (default `%LOCALAPPDATA%\Atlas`). Optionally enable the desktop shortcut. The wizard is in Russian and installs for the current Windows user.
@@ -48,6 +48,12 @@ Drop PNG, JPEG or WebP files from Explorer, paste an image or drag one from the 
 Choose **Palette** and click an image to extract up to six colors. The strip follows the image when you move or resize it. Click a swatch to copy its HEX value. Double-click the strip to set the color count (1–12), height and corner radius. Drag swatches to reorder them or use Shift + Left/Right. Select a swatch, choose the eyedropper and click the linked image to replace the color. Save to apply the changes.
 
 Right-click a space on the map to rename it. On a board, right-click an item, a group name or the background to see available actions. Duplicating an image creates another placement of the same library asset. Copies share a name, tags and description. Each placement has its own size, position and lock.
+
+### Share a space offline
+
+From the brief or moodboard, choose **Export → HTML**. Send the single file to a client. They can open it in a modern browser with JavaScript enabled, switch between the brief and moodboard, drag to pan, scroll to zoom, and click an image to enlarge it. Press **Esc** to close the image or **0** to fit the board. No Atlas account, installation or internet connection is required.
+
+Review the visible text, links and artwork before sending. The presentation includes the current brief, its reference and the items on this board. Recipients can extract the embedded images even though the viewer is read-only. Atlas exports still images up to 4,096 pixels per side. If the file exceeds 64 MiB or an image cannot be read, export stops.
 
 ### Export a board
 
