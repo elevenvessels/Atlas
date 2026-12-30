@@ -124,7 +124,7 @@ window.atlasClose=async()=>{
  closing=true;
  try{
   while(pending)await new Promise(resolve=>setTimeout(resolve,50));
-  if((editorChanged()||noteDialog.open||labelDialog.open)&&!await decide('Отменить изменения?','Не сохранять'))return;
+  if(!await confirmDiscard())return;
   title.disabled=brief.disabled=true;
   try{await save();await mapWrites;}
   catch(e){
@@ -140,9 +140,57 @@ async function recover(){
  const ids=await invoke('backups');
  if(!ids.length)return show(tr('Нет резервных копий'));
  const options=ids.map(id=>new Option(backupLabel(id),id));
- const choice=await decide('Восстановить копию','Восстановить','',options);
- if(!choice)return;
- const path=await invoke('archive',{restore:true,choice});
+ const dialog=q('#decision'),copies=q('#copies'),detail=q('#detail');
+ const form=dialog.querySelector('form'),accept=q('#accept'),older=q('#olderCopy');
+ const cancel=form.querySelector('button[value=cancel]');
+ const hint=tr('Atlas восстановит копию в отдельную папку. Текущие данные сохранятся.');
+ const listeners=new AbortController(),events={signal:listeners.signal};
+ let path=null;
+ function paint(state,reason=''){
+  const busy=state==='busy',failed=state==='failed';
+  dialog.dataset.recovery=state;
+  copies.disabled=accept.disabled=cancel.disabled=busy;
+  older.hidden=!failed||copies.selectedIndex+1>=ids.length;
+  accept.textContent=failed?tr('Повторить попытку'):tr('Восстановить');
+  detail.textContent=busy?tr('Проверяю файлы и восстанавливаю копию…'):
+   failed?tr('Не удалось восстановить копию.')+' '+reason:hint;
+ }
+ // Only a successful, verified restore should dismiss the chooser with OK.
+ form.addEventListener('submit',async e=>{
+  if(dialog.dataset.recovery==='busy'){e.preventDefault();return;}
+  if(e.submitter!==accept)return;
+  e.preventDefault();
+  const choice=copies.value;
+  paint('busy');
+  try{
+   path=await invoke('archive',{restore:true,choice});
+   dialog.close('ok');
+  }catch(error){
+   paint('failed',tr(String(error)));
+   copies.focus();
+  }
+ },events);
+ dialog.addEventListener('cancel',e=>{
+  if(dialog.dataset.recovery==='busy')e.preventDefault();
+ },events);
+ copies.addEventListener('change',()=>paint('ready'),events);
+ older.addEventListener('click',()=>{
+  if(older.hidden)return;
+  copies.selectedIndex++;
+  paint('ready');copies.focus();
+ },events);
+ try{
+  dialog.dataset.recovery='ready';
+  const decision=decide('Восстановить копию','Восстановить',hint,options);
+  copies.focus();
+  await decision;
+ }finally{
+  listeners.abort();
+  delete dialog.dataset.recovery;
+  copies.disabled=accept.disabled=cancel.disabled=false;
+  older.hidden=true;
+ }
+ if(!path)return;
  show(tr('Восстановлено отдельно: ')+path);
  if(await decide('Открыть копию?','Открыть',path))await invoke('open_recovered',{name:path.split(/[\\/]/).pop()});
 }
@@ -162,8 +210,13 @@ async function workspace(action){
   if(action==='board')await spaceMap.transition(()=>tab(false),q('#boardTab'));
   if(action==='create'){
    const emoji=q('#emojiGrid [aria-pressed=true]')?.textContent??'';
-   const id=await invoke('create_space',{emoji,title:q('#newTitle').value});
-   model=await invoke('snapshot');creator.close();
+   const name=q('#newTitle').value.trim();
+   const id=await invoke('create_space',{emoji,title:name});
+   // The new space and map entry are committed together. A second read could
+   // fail after creation and leave the user looking at a stale map.
+   model.spaces=model.spaces.concat({id,title:name,brief:'',reference:null});
+   model.map_state=model.map_state.concat({board:id,emoji,x:null,y:null});
+   creator.close();
    rememberEmoji(id,emoji);
    await spaceMap.transition(()=>{spaceMap.hide();enter(id);});
   }
@@ -475,7 +528,7 @@ groupAction.onclick=()=>{
  else changeGroup(groupAction.classList.contains('splitGroup'));
 };
 const frameColors=q('#frameColors'),customColor=q('#customFrameColor'),autoFrame=q('#autoFrame');
-let colorDraft=-1,originalName='';
+let colorDraft=-1,originalName='',initialGroup;
 function frameHex(value){return '#'+value.toString(16).padStart(6,'0');}
 function chooseColor(value){
  colorDraft=value;
@@ -512,6 +565,7 @@ function renameGroup(id){
  autoFrame.disabled=!frame.rect.frame?.[3];
  autoFrame.hidden=frame.empty;
  q('#deleteFrame').hidden=!frame.empty||!!frameDraft;
+ initialGroup=groupEditorState();
  labelDialog.showModal();
  labelDialog.style.left=clamp(rect.left,8,innerWidth-labelDialog.offsetWidth-8)+'px';
  labelDialog.style.top=clamp(rect.top,8,innerHeight-labelDialog.offsetHeight-8)+'px';
@@ -674,7 +728,6 @@ function openNote(existing,event){
  noteDialog.showModal();renderDraft();noteBody.focus();
 }
 q('#newNote').onclick=()=>{paletteMode(null);handLocked=false;releaseSpace();if(groupTool)toggleGroupTool(false);openNote();};
-q('#noteClose').onclick=()=>noteDialog.close();
 q('#noteRemove').onclick=async()=>{if(await removeBoardItems([noteDraft.asset]))noteDialog.close();};
 noteBody.onkeydown=e=>{
  if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();q('#noteForm').requestSubmit();}
@@ -862,7 +915,6 @@ function disposeStrip(){
  stripSource.replaceChildren();stripSource.classList.remove('picking');
 }
 paletteDialog.addEventListener('close',()=>{if(!paletteDialog.open)disposeStrip();});
-paletteDialog.oncancel=e=>{if(stripSession?.picker?.cancel())e.preventDefault();};
 function openStrip(id){
  if(cards.get(id)?.p.locked)return show(tr("Выделение заблокировано"));
  if(pending||gesture)return;
@@ -897,7 +949,6 @@ function openStrip(id){
  paletteDialog.showModal();renderSwatches();
 }
 radiusInput.oninput=heightInput.oninput=previewStrip;
-q('#paletteCancel').onclick=()=>paletteDialog.close();
 async function saveStrip(unlink){
  const before=boardLayout(),data=stripDraft();
  if(unlink)data.source=0;
@@ -910,6 +961,28 @@ async function saveStrip(unlink){
 q('#paletteBind').onclick=async()=>{if(await saveStrip(false))paletteMode(editingStrip.asset);};
 q('#paletteDetach').onclick=()=>saveStrip(true);
 q('#paletteForm').onsubmit=e=>{e.preventDefault();saveStrip(false);};
+
+function groupEditorState(){
+ return JSON.stringify([groupName.value,colorDraft,frameRadius.value,autoFrame.getAttribute('aria-pressed')]);
+}
+function confirmDiscard(){
+ let question;
+ if(noteDialog.open&&(noteBody.value!==noteDraft.body||noteStyle!==(noteDraft.style||0)))question='Отменить изменения заметки?';
+ else if(labelDialog.open&&(frameDraft||initialGroup!==groupEditorState()))question='Отменить изменения группы?';
+ else if(paletteDialog.open&&stripBody(stripDraft())!==editingStrip.body)question='Отменить изменения палитры?';
+ else if(editorChanged())question='Отменить изменения?';
+ return question?decide(question,'Не сохранять'):true;
+}
+async function dismissBoardEditor(dialog){
+ if(!pending&&!closing&&dialog.open&&await confirmDiscard())dialog.close();
+}
+for(const dialog of [noteDialog,labelDialog,paletteDialog])dialog.oncancel=e=>{
+ e.preventDefault();
+ if(dialog===paletteDialog&&stripSession?.picker?.cancel())return;
+ return dismissBoardEditor(dialog);
+};
+q('#noteClose').onclick=()=>dismissBoardEditor(noteDialog);
+q('#paletteCancel').onclick=()=>dismissBoardEditor(paletteDialog);
 
 function paintNote(p){
  let entry=cards.get(p.asset);
@@ -954,6 +1027,9 @@ function draw(){
  const percent=q('#percent'),value=Math.round(100*c.z)+'%';
  if(percent.textContent!==value)percent.textContent=value;
  const step=24*c.z;
+ // Fade dense dots below 18 CSS pixels and leave a clean canvas at 6 or less.
+ const fade=clamp((step-6)/12,0,1);
+ canvas.style.setProperty('--grid-fade',String(fade*fade*(3-2*fade)));
  canvas.style.backgroundSize=step+'px '+step+'px';
  canvas.style.backgroundPosition=c.x+'px '+c.y+'px';
  let selectedCard;
@@ -1872,6 +1948,11 @@ document.addEventListener('keydown',e=>{
   if((e.ctrlKey||e.metaKey)&&['Digit0','Numpad0'].includes(e.code)){e.preventDefault();q('#all').click();}
   return;
  }
+ // Cancel the live gesture before dismissing the library. Holding Esc is one action.
+ if(e.key==='Escape'&&e.repeat)return;
+ if(e.key==='Escape'&&gesture&&!gesture.hand&&!groupTool){
+  e.preventDefault();cancel();return;
+ }
  if(!canvas.hidden&&!e.target.closest?.('input,textarea,select,[contenteditable=true]')&&!e.altKey){
   const mod=e.ctrlKey||e.metaKey;
   if((mod&&['Digit0','Numpad0','KeyD'].includes(e.code))||(!mod&&e.code==='KeyF')){
@@ -1990,7 +2071,7 @@ async function importFiles(target,files,clientX,clientY){
    }catch(error){errors.push(file.name+' — '+tr(error.message||String(error)));}
   }
   if(added){
-   model=await invoke('snapshot');search.value='';update(true);
+   model=await invoke('snapshot');update(true);
    if(onBoard){rememberChange(before,boardLayout());select(last);}
   }
   let message=tr('Добавлено: ')+(added-reused)+'.';

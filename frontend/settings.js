@@ -1,5 +1,12 @@
 'use strict';
 const englishText={
+ 'Масштаб уменьшен. Максимум 8192 пикселя по стороне и 16 777 216 пикселей всего.':'Scaled down to fit 8,192 pixels per side and 16,777,216 pixels overall.',
+ 'Растр · 1 страница':'Raster · 1 page',
+ 'Резервная копия':'Backup','Выбрать предыдущую копию':'Select an earlier backup',
+ 'Atlas восстановит копию в отдельную папку. Текущие данные сохранятся.':'Atlas will restore to a separate folder. Your current files will stay in place.',
+ 'Проверяю файлы и восстанавливаю копию…':'Checking files and restoring the backup…',
+ 'Не удалось восстановить копию.':'Could not restore this backup.',
+ 'Повторить попытку':'Try again',
  'Экспорт':'Export','Экспорт доски':'Export board','Изображение':'Image','Одна страница':'One page',
  'Вся доска без сетки и элементов управления':'Entire board without grid or controls',
  'Автокопии':'Automatic backups','Выкл.':'Off','Каждый час':'Hourly','Раз в сутки':'Daily',
@@ -34,6 +41,9 @@ const englishText={
  'Восстановленная папка не найдена':'Recovered folder not found','Некорректный эмодзи':'Invalid emoji',
  'Неизвестная база без версии.':'Unrecognized database without version information.',
  'Неизвестная версия данных':'Unsupported data version',
+ 'Отменить изменения заметки?':'Discard changes to this note?',
+ 'Отменить изменения группы?':'Discard changes to this group?',
+ 'Отменить изменения палитры?':'Discard changes to this palette?',
  'Отменить изменения?':'Discard changes?', 'Не сохранять':'Discard','Восстановить копию':'Restore backup',
  'Открыть копию?':'Open recovered workspace?', 'Открыть':'Open','Восстановить':'Restore','Нет резервных копий':'No backups available',
  'Черновик восстановлен':'Draft recovered','Не удалось записать черновик':'Could not save draft',

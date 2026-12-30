@@ -9,8 +9,16 @@
 <dialog id="exportDialog" aria-labelledby="exportTitle">
 <div class="row"><h2 id="exportTitle">Экспорт доски</h2><button id="cancelExport" data-icon aria-label="Закрыть"></button></div>
 <p>Вся доска без сетки и элементов управления</p>
-<div class="row"><button id="savePNG"><strong>PNG</strong><small>Изображение</small></button>
-<button id="savePDF"><strong>PDF</strong><small>Одна страница</small></button></div>
+<div id="exportSummary" hidden>
+<output id="exportSize"></output>
+<small id="exportLimit" hidden>Масштаб уменьшен. Максимум 8192 пикселя по стороне и 16 777 216 пикселей всего.</small>
+</div>
+<p id="exportState" role="status" aria-atomic="true"></p>
+<progress id="exportMeter" aria-labelledby="exportTitle" hidden></progress>
+<button id="stopExport" hidden>Отмена</button>
+<button id="retryExport" hidden>Повторить попытку</button>
+<div class="row" id="exportFormats" hidden><button id="savePNG"><strong>PNG</strong><small>Изображение</small></button>
+<button id="savePDF"><strong>PDF</strong><small>Растр · 1 страница</small></button></div>
 </dialog>
 <dialog id="settings" aria-labelledby="settingsHeading">
 <div class="row"><h2 id="settingsHeading">Настройки</h2><button id="dismiss" data-icon aria-label="Закрыть"></button></div>
@@ -47,8 +55,9 @@
 <p id="deleteNote">Бриф и мудборд будут удалены. Материалы останутся в библиотеке и на других досках.</p>
 <div class="row"><button id="keepSpace" autofocus>Отмена</button><button id="deleteSpace" data-icon>Удалить</button></div>
 </dialog>
-<dialog id="decision"><form method="dialog"><h2 id="question"></h2>
-<select id="copies" hidden></select><p id="detail"></p>
+<dialog id="decision" aria-labelledby="question"><form method="dialog"><h2 id="question"></h2>
+<select id="copies" aria-label="Резервная копия" aria-describedby="detail" hidden></select><p id="detail" role="status" aria-atomic="true"></p>
+<button type="button" id="olderCopy" hidden>Выбрать предыдущую копию</button>
 <div class="row"><button value="cancel" autofocus>Отмена</button><button class="primary" id="accept" value="ok"></button></div></form></dialog>
 <dialog id="creator"><form autocomplete="off" id="create"><h2>Новое пространство</h2>
 <label>Название<input autocomplete="off" id="newTitle" required maxlength="100" autofocus></label>

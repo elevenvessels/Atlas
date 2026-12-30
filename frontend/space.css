@@ -320,7 +320,19 @@ main:not(:has(#split:active)){transition:grid-template-columns 320ms cubic-bezie
 #canvas.handMode .caption{visibility:hidden}
 
 #decision{max-width:min(440px,92vw)}
-#decision select{width:100%;margin-block:12px}
+#decision select{width:100%;max-width:none;margin-block:14px 0}
+#decision[data-recovery] #detail{
+ margin:12px 0 18px;padding:10px 12px;border-radius:10px;
+ background:var(--well);color:var(--muted);font-size:13px;line-height:1.5
+}
+#decision[data-recovery=busy]{cursor:progress}
+#decision[data-recovery=busy] #detail{color:var(--accent);background:var(--tint)}
+#decision[data-recovery=failed] #detail{
+ color:var(--danger);background:color-mix(in srgb,var(--danger) 9%,var(--panel));
+ border-inline-start:3px solid currentColor
+}
+#olderCopy{color:var(--accent);margin:-6px 0 16px;padding:6px 10px;font-size:13px;background:var(--tint);border-color:transparent}
+#olderCopy:hover{border-color:currentColor}
 #decision p{overflow-wrap:anywhere}
 #decision p:empty,#decision select[hidden]{display:none}
 
@@ -422,6 +434,15 @@ main:not(:has(#split:active)){transition:grid-template-columns 320ms cubic-bezie
 #exportDialog .row:last-child button{display:grid;gap:6px;flex:1;padding:20px 4px;justify-items:center;border-radius:14px}
 #exportDialog strong{font-size:18px;color:var(--accent)}
 #exportDialog small{color:var(--muted)}
+#exportSummary{display:grid;gap:6px;margin-bottom:14px;padding:12px 14px;border-radius:12px;background:var(--well)}
+#exportSize{color:var(--ink);font-weight:600;font-size:16px;font-variant-numeric:tabular-nums}
+#exportDialog #exportLimit{color:var(--accent);line-height:1.5}
+#exportState:empty{display:none}
+#exportState{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#exportDialog[data-phase=failed] #exportState{color:var(--danger);padding:10px 12px;border-radius:10px;background:color-mix(in srgb,var(--danger) 9%,var(--panel))}
+#exportMeter{display:block;width:100%;height:8px;accent-color:var(--accent);margin-bottom:18px}
+#retryExport,#stopExport{width:100%}
+#exportDialog[data-phase=saving]{cursor:progress}
 #settings{max-height:92vh;overflow-y:auto;overscroll-behavior:contain}
 #autoBackup{width:146px}
 #settings .backupPanel label{font-size:14px;color:var(--ink);font-weight:600}

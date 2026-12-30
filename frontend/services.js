@@ -1,15 +1,11 @@
 'use strict';
 
 const exportDialog=q('#exportDialog');
-q('#exportButton').onclick=()=>{
- if(!pending&&!gesture&&!libraryDrag&&!canvas.hidden)exportDialog.showModal();
-};
-q('#cancelExport').onclick=()=>exportDialog.close();
+q('#exportButton').onclick=()=>exportBoard();
+q('#retryExport').onclick=()=>exportBoard();
+q('#stopExport').onclick=q('#cancelExport').onclick=()=>exportDialog.close();
 for(const format of ['png','pdf']){
- q('#save'+format.toUpperCase()).onclick=()=>{
-  exportDialog.close();
-  exportBoard(format);
- };
+ q('#save'+format.toUpperCase()).onclick=()=>exportBoard(format);
 }
 
 // Atlas ships numeric alpha, beta and rc tags and stable releases.

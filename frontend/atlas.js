@@ -277,7 +277,6 @@ async function act(command,args,message){
  pending=true;q('#import').disabled=true;
  try { const result=await invoke(command,args);if(command==='import_images'){
     if(!result){show(tr('Импорт отменён.'));return;}
-    search.value='';
     message=tr('Добавлено: ')+result.added+'.';
     if(result.reused)message+=' · '+tr('Уже в библиотеке: ')+result.reused;
     if(result.errors.length)message+=tr(' Пропущено: ')+result.errors.length+'. '+result.errors.slice(0,2).map(s=>s.replace(/[^—]+$/,v=>' '+tr(v.trim()))).join(' · ');

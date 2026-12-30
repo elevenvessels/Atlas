@@ -127,15 +127,18 @@ const exportBoard=(()=>{
   ctx.restore();
  }
 
- async function render(output,entries,empty,progress){
+ async function prepare(entries,empty){
   const ids=[...new Set(entries.filter(({p})=>p.asset>0).map(({p})=>libraryId(p)))];
   if(ids.length){
    const sizes=await invoke('export_sizes',{ids});
    const ratios=new Map(ids.map((id,i)=>[id,sizes[i][1]/sizes[i][0]]));
    for(const entry of entries)if(entry.p.asset>0)entry.ratio=ratios.get(libraryId(entry.p));
   }
+  return layout(entries,empty);
+ }
+
+ async function render(output,entries,plan,progress){
   progress(0);
-  const plan=layout(entries,empty);
   output.width=plan.width;output.height=plan.height;
   const ctx=output.getContext('2d',{alpha:false,willReadFrequently:true});
   const theme=getComputedStyle(canvas);
@@ -149,38 +152,87 @@ const exportBoard=(()=>{
    if(p.asset>0){
     // Keep at most one source bitmap decoded, even for very large boards.
     const bytes=await invoke('original',{id:libraryId(p),boardDetail:true});
+    progress(done);
     const image=await createImageBitmap(new Blob([bytes]));
-    try{ctx.drawImage(image,p.x,p.y,p.width,h);}
+    try{progress(done);ctx.drawImage(image,p.x,p.y,p.width,h);}
     finally{image.close();}
    }else if(p.style===128)palette(ctx,p,h);
    else note(ctx,entry);
    progress(++done);
-   if(done%16===0)await new Promise(resolve=>setTimeout(resolve,0));
+   if(done%16===0){
+    await new Promise(resolve=>setTimeout(resolve,0));
+    progress(done);
+   }
   }
   for(const frame of plan.frames)label(ctx,frame,theme.fontFamily);
  }
 
+ // The chooser and renderer share the same source dimensions and layout.
+ let prepared=null;
+ function phase(name,text){
+  exportDialog.dataset.phase=name;
+  q('#exportState').textContent=text;
+  q('#exportSummary').hidden=!prepared;
+  q('#exportFormats').hidden=!prepared||!['ready','failed'].includes(name);
+  q('#exportMeter').hidden=name!=='rendering';
+  q('#retryExport').hidden=name!=='failed'||!!prepared;
+  q('#stopExport').hidden=!['measuring','rendering','encoding'].includes(name);
+  q('#cancelExport').disabled=name==='saving';
+ }
+ function describe(plan){
+  return plan.width+' × '+plan.height+message(' пикс.',' px');
+ }
+
  return async format=>{
-  if(pending||gesture||libraryDrag||canvas.hidden||!['png','pdf'].includes(format))return;
-  const entries=Array.from(cards.values(),({p,ratio,text})=>({p,ratio,text})),empty=boardEmpties();
-  if(!entries.length&&!empty.length)return show(message('Доска пуста','The board is empty'),true);
-  const dialog=document.createElement('dialog'),row=document.createElement('div'),progress=document.createElement('strong');
-  const cancel=button(tr('Отмена')),output=document.createElement('canvas');
-  const title=message('Экспорт ','Exporting ')+format.toUpperCase();
-  dialog.setAttribute('aria-label',title);
-  dialog.setAttribute('closedby','any');
-  cancel.onclick=()=>dialog.close();
-  row.className='row';row.append(progress,cancel);dialog.append(row);document.body.append(dialog);
+  if(pending||gesture||libraryDrag||canvas.hidden)return;
+  const dialog=exportDialog;
+  if(!format){
+   if(dialog.open&&(dialog.dataset.phase!=='failed'||prepared))return;
+   prepared=null;
+   dialog.onclose=()=>{if(!dialog.open)prepared=null;};
+   dialog.oncancel=e=>{if(dialog.dataset.phase==='saving')e.preventDefault();};
+   const entries=Array.from(cards.values(),({p,ratio,text})=>({p,ratio,text})),empty=boardEmpties();
+   const hasItems=entries.length||empty.length;
+   if(hasItems)phase('measuring',message('Рассчитываю размер…','Calculating dimensions…'));
+   else phase('empty',message('Доска пуста. Добавьте на неё хотя бы один элемент.','The board is empty. Add an item before exporting.'));
+   if(!dialog.open)dialog.showModal();
+   if(!hasItems)return;
+   pending=true;
+   try{
+    const plan=await prepare(entries,empty);
+    if(!dialog.open)return;
+    prepared={entries,plan};
+    q('#exportSize').textContent=describe(plan);
+    q('#exportLimit').hidden=plan.scale>=2;
+    phase('ready','');
+    q('#savePNG').focus();
+   }catch(error){
+    if(!dialog.open)return;
+    phase('failed',String(error)==='size'
+     ?message('Не удалось определить размер доски.','Could not determine board dimensions.')
+     :message('Не удалось прочитать размеры изображений. Проверьте оригиналы.','Could not read image dimensions. Check the originals.'));
+    q('#retryExport').focus();
+   }finally{pending=false;}
+   return;
+  }
+  if(!dialog.open||!prepared||!['png','pdf'].includes(format))return;
+  const {entries,plan}=prepared;
+  const output=document.createElement('canvas'),meter=q('#exportMeter');
+  const label=format.toUpperCase(),title=message('Экспорт ','Exporting ')+label;
   pending=true;
-  let failure=message('Проверьте доступность оригиналов изображений.','Check that the original images are available.');
+  let failure=message('Не удалось отрисовать доску. Проверьте оригиналы изображений.','Could not render the board. Check the original images.');
   try{
-   progress.textContent=title+'…';dialog.showModal();
-   await render(output,entries,empty,n=>{
+   meter.max=Math.max(1,entries.length);meter.value=0;
+   phase('rendering',title+'…');q('#stopExport').focus();
+   await render(output,entries,plan,n=>{
     if(!dialog.open)throw Error('cancelled');
-    progress.textContent=title+' · '+n+' / '+entries.length;
+    if(n===meter.value)return;
+    meter.value=n;
+    q('#exportState').textContent=title+' · '+n+' / '+entries.length;
    });
+   if(!dialog.open)return;
    failure=message('Не удалось подготовить изображение.','Could not encode the image.');
-   progress.textContent=title+'…';
+   phase('encoding',message('Подготавливаю файл…','Preparing file…'));
    const mime=format==='png'?'image/png':'image/jpeg';
    const data=await new Promise(resolve=>output.toBlob(resolve,mime,.98));
    if(!dialog.open)return;
@@ -188,14 +240,24 @@ const exportBoard=(()=>{
    output.width=0;
    const bytes=await data.arrayBuffer();
    if(!dialog.open)return;
-   cancel.disabled=true;dialog.setAttribute('closedby','none');dialog.oncancel=e=>e.preventDefault();
-   failure=message('Проверьте папку, расширение и свободное место.','Check the folder, extension and available disk space.');
+   phase('saving',message('Сохранение ','Saving ')+label+'…');
+   failure=message('Не удалось сохранить файл. Проверьте папку, расширение и свободное место.','Could not save the file. Check the folder, extension and available disk space.');
    const headers={'x-format':format,'x-name':btoa(String.fromCharCode(...new TextEncoder().encode(boardName(board))))};
-   if(await invoke('save_export',bytes,{headers}))show(format.toUpperCase()+message(' сохранён',' saved'),true);
+   if(await invoke('save_export',bytes,{headers})){
+    dialog.close();
+    show(label+message(' сохранён',' saved')+' · '+describe(plan),true);
+   }else{
+    phase('ready',message('Сохранение отменено.','Save cancelled.'));
+    q('#save'+label).focus();
+   }
   }catch(error){
-   if(dialog.open)show(message('Не удалось экспортировать доску. ','Could not export the board. ')+failure);
+   if(!dialog.open)return;
+   phase('failed',String(error)==='path'
+    ?message('Выберите папку вне данных Atlas и сохраните расширение .','Choose a folder outside Atlas data and keep the extension .')+format
+    :failure);
+   q('#save'+label).focus();
   }finally{
-   output.width=0;dialog.close();dialog.remove();pending=false;
+   output.width=0;pending=false;
   }
  };
 })();

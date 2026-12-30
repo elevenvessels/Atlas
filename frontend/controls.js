@@ -54,10 +54,12 @@ for(const dialog of document.querySelectorAll('dialog')){
  }
  dialog.addEventListener('pointerdown',e=>{outside=e.button===0&&backdrop(e);});
  dialog.addEventListener('click',e=>{
-  if(outside&&backdrop(e)){
+  if(outside&&backdrop(e)&&dialog.dataset.recovery!=='busy'){
+   if(dialog.id==='exportDialog'&&dialog.dataset.phase==='saving'){outside=false;return;}
    if(dialog===viewer)closeViewer();
    else if(dialog===noteDialog&&noteBody.value.trim())q('#noteForm').requestSubmit();
    else if(dialog===labelDialog)q('#labelForm').requestSubmit();
+   else if(dialog===paletteDialog||dialog===noteDialog)dismissBoardEditor(dialog);
    else if(dialog===editor)closeEditor();
    else dialog.close();
   }
