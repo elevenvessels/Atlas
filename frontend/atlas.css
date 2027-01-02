@@ -79,7 +79,7 @@ select,#newTitle{font:inherit;background:var(--well);border:1px solid #48474b;bo
 #canvas:active{cursor:grabbing}
 #canvas:focus-visible{outline:1px solid var(--accent)}
 #canvas .empty{position:absolute;inset:40% 0 auto;text-align:center;pointer-events:none}
-.card{position:absolute;cursor:grab;line-height:0;}
+.card{position:absolute;left:0;top:0;cursor:grab;line-height:0;}
 .card img{width:100%;height:auto;display:block;pointer-events:none}
 .card.chosen{z-index:2;outline:2px solid var(--accent)}
 .card:not(.chosen) .handle,.card:not(.chosen) .caption{display:none}

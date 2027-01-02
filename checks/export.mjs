@@ -11,7 +11,7 @@ const shared=['frameBounds','bounds','stripData'].map(name=>{
  return board.slice(start,board.indexOf('\n}',start)+2)
 }).join('\n')
 const code=read('export.js')
-const source=code.slice(code.indexOf('function layout'),code.indexOf('return async format'))
+const source=code.slice(code.indexOf('function layout'),code.indexOf('return async (format,selection)'))
 const noop=()=>{}
 const draws=[],texts=[],colors=[]
 const context={
@@ -71,13 +71,14 @@ const q=id=>{
  if(!controls.has(id))controls.set(id,{dataset:{},focus:noop})
  return controls.get(id)
 }
+q('#pngAlpha').parentElement={}
 const dialog=q('#exportDialog')
 dialog.showModal=()=>{dialog.open=true}
 dialog.close=()=>{dialog.open=false;dialog.onclose?.()}
 let failSizes=true,saveResult=false,saveCalls=0,measurements=0,stop=false
 const testEnv={
  ...env,q,exportDialog:dialog,pending:false,gesture:null,libraryDrag:null,board:1,
- cards:new Map(),boardEmpties:()=>[],boardName:()=>'Test',TextEncoder,btoa,
+ pickedIds:new Set(),selectedEmpty:0,cards:new Map(),boardEmpties:()=>[],boardName:()=>'Test',TextEncoder,btoa,
  show:(...args)=>notices.push(args),
  document:{documentElement:{lang:'en'},createElement:()=>({
   getContext:()=>context,toBlob:(callback,type)=>callback(new Blob(['test'],{type}))

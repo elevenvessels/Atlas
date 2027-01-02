@@ -13,7 +13,7 @@ function q(id){
  return nodes.get(id)
 }
 const ctx={q,document:{createElement:node,addEventListener(_,fn){this.key=fn}},
- model:{version:'0.1.0-alpha.3',spaces:[{id:7,title:'North',brief:'A test brief'}],
+ model:{version:'0.1.0-alpha.4',spaces:[{id:7,title:'North',brief:'A test brief'}],
  notes:[{asset:-1,board:7,body:'ТЕСТ'},{asset:-2,board:7,style:128,body:'Тест'}],
  assets:[{name:'Book',tags:'cover'}]},dirty:false,title:node(),brief:node(),
  pending:false,closing:false,gesture:null,libraryDrag:null,tr:s=>s,save:async()=>{},

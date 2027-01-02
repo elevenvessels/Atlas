@@ -43,12 +43,17 @@ assert.equal(config.app.windows[0].dragDropEnabled,false)
 const events={},sent=[]
 const surface=()=>({contains(el){return el===this},classList:{toggle(){}},getBoundingClientRect:()=>({left:10,top:15,width:900,height:600})})
 const canvas=surface(),referenceArea=surface(),noop=()=>{}
-const importFeedback=[]
+const importFeedback=[],picked=[],failures=[]
+const batchUI={
+ '#batchDrop':{showModal:noop,close:noop},
+ '#batchErrors':{replaceChildren(){failures.length=0},append(item){failures.push(item.textContent)}},
+ '#batchAction':{focus:noop},'#batchProgress':{},'#batchStatus':{}
+}
 const sandbox={boardName:()=> 'Alpha',libraryDestination:()=>({cluster:17}),
- document:{addEventListener:(name,fn)=>events[name]=fn,body:{classList:{contains:()=>false}}},
+ document:{createElement:()=>({}),addEventListener:(name,fn)=>events[name]=fn,body:{classList:{contains:()=>false}}},
  window:{addEventListener:noop},pending:false,gesture:null,libraryDrag:null,model:{},board:7,
- canvas,referenceArea,cards:new Map(),search:{},q:s=>s==='dialog[open]'?null:{},camera:()=>({x:4,y:3,z:2}),
- boardLayout:()=>[],rememberChange:noop,btoa,TextEncoder,tr:x=>x,show:text=>importFeedback.push(text),select:noop,update:noop,
+ canvas,referenceArea,cards:new Map(),search:{},q:s=>s==='dialog[open]'?null:batchUI[s]??{},camera:()=>({x:4,y:3,z:2}),
+ boardLayout:()=>[],rememberChange:noop,setPicked:ids=>picked.push(...ids),draw:noop,btoa,TextEncoder,tr:x=>x,show:text=>importFeedback.push(text),select:noop,update:noop,
  invoke:async(cmd,data,options)=>{
   if(cmd==='snapshot')return {}
   assert.equal(cmd,'import_drop')
@@ -69,6 +74,9 @@ assert.deepEqual(sent.map(h=>h['x-target']),['reference','library'])
 assert.equal(Buffer.from(sent[0]['x-name'],'base64').toString(),'Север.png')
 canvas.hidden=false
 await send(canvas)
+assert.deepEqual(picked,[3,4])
+assert.deepEqual(failures,['bad.png — invalid'])
+assert.equal(batchUI['#batchProgress'].value,3)
 assert.equal(sent[2]['x-cluster'],'17')
 assert.deepEqual(sent.slice(2).map(h=>h['x-target']),['canvas','canvas'])
 assert.equal(Number(sent[2]['x-left']),96.5)
@@ -76,7 +84,9 @@ assert.equal(Number(sent[2]['x-center']),131)
 assert.notEqual(sent[2]['x-left'],sent[3]['x-left'])
 assert.equal(sandbox.pending,false)
 console.log('PASS 24 reference sizes and simulated multi-file drops')
-const paste=(files)=>events.paste({clipboardData:{files},preventDefault:noop})
+const paste=(files,target=canvas)=>events.paste({target,clipboardData:{files},preventDefault:noop})
+await paste([file('ignored.png',10)],{closest:()=>true})
+await paste([file('ignored.png',10)],{isContentEditable:true})
 await paste([])
 assert.equal(sent.length,4)
 await paste([file('clipboard.png',40)])
@@ -401,7 +411,7 @@ assert.equal(plan.get(2),'medium')
 assert.equal(quality(load.map(c=>({...c,edge:210}))).size,0)
 console.log('PASS 200-card quality budget, distance priority and zoom-out')
 const storage=new Map(),writes=[]
-const draftCtx={localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
+const draftCtx={spaceShortcuts:{visit:noop},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v),removeItem:k=>storage.delete(k)},
  model:{profile:'alpha',spaces:[{id:1,title:'old',brief:''}]},board:1,title:{value:'new'},brief:{value:'draft'},dirty:false,
  setTimeout:noop,clearTimeout:noop,drawer:{inert:true},q:()=>({}),tr:x=>x,listSpaces:noop,tab:noop,
  invoke:async(cmd,data)=>{assert.equal(cmd,'save_workspace');writes.push(data)}}

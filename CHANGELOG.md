@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.0-alpha.4
+
+- Transfer editable spaces, including original references, with portable `.atlas` files up to 1 GiB. Import an independent copy, or duplicate a space locally.
+- Favorites, recent spaces, a searchable list view, and reversible project archiving.
+- Three brief templates (branding, poster/event, and website/UI), plus up to 20 local brief revisions with preview and restore.
+- Align and distribute selected moodboard cards in rows, columns and grids; batch reference imports with progress, cancellation and error reporting.
+- Reference details, bulk tagging, tag filters, and palette export in CSS or HEX.
+- Select sections and preview offline HTML presentations; private notes are excluded by default. Export selected board content as PNG or PDF with scale controls and transparent PNG backgrounds.
+- Improve large-board panning by avoiding repeated layout recalculation.
+
+This is an unsigned alpha. Back up your work before updating. The Windows release build and MSI packaging are verified; a full native installation and end-to-end migration of real user data have not been tested.
 ## 0.1.0-alpha.3
 
 - Search spaces, briefs, notes and library tags from anywhere with Ctrl + K. Jump to the matching text, board note or asset.

@@ -48,3 +48,21 @@ body:not(.home) #map,.home :is(main,#spaces,#home){display:none}
  @keyframes enterSpace{from{transform:scale(.959) translateY(8px);opacity:0}20%{opacity:0}to{transform:none;opacity:1}}
 }
 @media(prefers-reduced-motion:reduce){#emojiGrid button:is(:hover,:active){transform:none}}
+
+.node.favorite::after{content:'★';margin-left:auto;flex:none;color:var(--accent);font-size:15px}
+
+#briefTemplate{display:block;width:100%;max-width:none;margin-top:6px}
+#templatePreview{white-space:pre-wrap;max-height:18vh;overflow:auto;overscroll-behavior:contain;padding:10px 12px;background:var(--well);border:1px solid var(--edge);border-radius:8px;color:var(--muted);font-size:13px;line-height:1.45}
+.node small,#showArchived[aria-pressed=true]{color:var(--accent)}
+#showArchived{white-space:nowrap}
+#spaceOverview{width:min(570px,94vw);overflow:auto}
+#overviewQuery{width:100%;margin:12px 0}
+#spaceOverview select{max-width:100%;min-width:0;flex:1}
+#overviewCount{display:block;margin:12px 0 6px;color:var(--muted)}
+#overviewRows{max-height:52vh;overflow:auto;padding:3px}
+#overviewRows>div{display:flex;gap:5px;margin-bottom:4px}
+#overviewRows button:first-child{flex:1;min-width:0;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px}
+#overviewRows span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#overviewRows small{color:var(--muted)}
+#overviewRows [aria-pressed]{width:40px;font-size:18px}
+#overviewRows [aria-pressed=true]{color:var(--accent)}

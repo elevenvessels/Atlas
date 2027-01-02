@@ -1,8 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod tags;
 mod thumbnail;
 mod archive;
 mod export;
+mod portable;
+mod brief_history;
 use std::{fs, io::{Cursor, Read, Write}, path::{Path, PathBuf}, time::{SystemTime, UNIX_EPOCH}};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -98,7 +101,7 @@ struct Asset { id:i64, name:String, tags:String, description:String }
 #[derive(Serialize,serde::Deserialize)]
 struct Placement { board:i64, asset:i64, x:f64, y:f64, width:f64 }
 #[derive(Serialize)]
-struct Space { id:i64, title:String, brief:String, reference:Option<i64> }
+struct Space { id:i64, title:String, brief:String, reference:Option<i64>, archived:bool }
 #[derive(Serialize)]
 struct Snapshot { version: &'static str, profile:String, map_state:Vec<MapState>, empty_groups:Vec<BoardItem>, notes:Vec<BoardItem>, spaces:Vec<Space>, assets: Vec<Asset>, placements: Vec<BoardItem> }
 
@@ -167,7 +170,12 @@ fn layouts_match(current:&[BoardItem],before:&[BoardItem])->bool{
 }
 fn write_layout(db:&mut Connection,board:i64,before:&[BoardItem],after:&[BoardItem],delta:bool)->Result<()> {
     let tx=db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(err)?;
-    let current=read_layout(&tx,Some(board))?;
+    write_layout_tx(&tx,board,before,after,delta)?;
+    tx.commit().map_err(err)
+}
+
+fn write_layout_tx(tx:&Connection,board:i64,before:&[BoardItem],after:&[BoardItem],delta:bool)->Result<()> {
+    let current=read_layout(tx,Some(board))?;
     let key=|p:&BoardItem|(p.asset,if p.asset==0{p.cluster}else{0});
     let affected:std::collections::HashSet<_>=before.iter().chain(after).map(key).collect();
     let mut expected=Vec::new();
@@ -278,7 +286,7 @@ fn write_layout(db:&mut Connection,board:i64,before:&[BoardItem],after:&[BoardIt
             ON CONFLICT(board,cluster) DO UPDATE SET label=excluded.label WHERE label<>excluded.label",
             params![board,cluster,label]).map_err(err)?;
     }
-    tx.commit().map_err(err)
+    Ok(())
 }
 
 #[tauri::command]
@@ -317,8 +325,8 @@ impl Storage {
     fn snapshot(&self) -> Result<Snapshot> {
         let db = self.connection()?;
         let c = db.unchecked_transaction().map_err(err)?;
-        let mut w=c.prepare("SELECT w.id,w.title,w.brief,r.asset FROM workspace w LEFT JOIN brief_reference r ON r.board=w.id ORDER BY w.id").map_err(err)?;
-        let spaces=w.query_map([],|r|Ok(Space{id:r.get(0)?,title:r.get(1)?,brief:r.get(2)?,reference:r.get(3)?})).map_err(err)?
+        let mut w=c.prepare("SELECT w.id,w.title,w.brief,r.asset,EXISTS(SELECT 1 FROM archived_space a WHERE a.board=w.id) FROM workspace w LEFT JOIN brief_reference r ON r.board=w.id ORDER BY w.id").map_err(err)?;
+        let spaces=w.query_map([],|r|Ok(Space{id:r.get(0)?,title:r.get(1)?,brief:r.get(2)?,reference:r.get(3)?,archived:r.get(4)?})).map_err(err)?
             .collect::<std::result::Result<_,_>>().map_err(err)?;
         let mut a = c.prepare("SELECT id,name,tags,description FROM asset ORDER BY id").map_err(err)?;
         let assets = a.query_map([], |r| Ok(Asset{id:r.get(0)?, name:r.get(1)?,tags:r.get(2)?,description:r.get(3)?})).map_err(err)?
@@ -580,6 +588,23 @@ fn edit(store: State<'_, Storage>,asset:i64,name:String,tags:Option<String>,desc
 }
 
 #[tauri::command]
+fn change_tags(store:State<'_,Storage>,board:i64,ids:Vec<i64>,tag:String,remove:bool)->Result<Vec<(i64,String)>> {
+    tags::change(&mut store.connection()?,board,ids,&tag,remove)
+}
+
+#[tauri::command]
+fn set_space_archived(store:State<'_,Storage>,board:i64,archived:bool)->Result<()> {
+    let db=store.connection()?;
+    let sql=if archived {
+        "INSERT OR IGNORE INTO archived_space(board) VALUES(?1)"
+    } else {
+        "DELETE FROM archived_space WHERE board=?1"
+    };
+    db.execute(sql,[board]).map_err(err)?;
+    Ok(())
+}
+
+#[tauri::command]
 fn delete_space(store:State<'_,Storage>,board:i64,title:String,brief:String,layout:Vec<BoardItem>,reference:Option<i64>)->Result<()> {
     delete_checked(&mut store.connection()?,board,&title,&brief,&layout,reference)
 }
@@ -598,16 +623,16 @@ fn delete_checked(db:&mut Connection,board:i64,title:&str,brief:&str,layout:&[Bo
 }
 
 #[tauri::command]
-fn create_space(store:State<'_,Storage>, title:String,emoji:String)->Result<i64> {
-    create_checked(&mut store.connection()?,&title,&emoji)
+fn create_space(store:State<'_,Storage>, title:String,emoji:String,initial_brief:Option<String>)->Result<i64> {
+    create_checked(&mut store.connection()?,&title,&emoji,initial_brief.as_deref().unwrap_or(""))
 }
 
-fn create_checked(db:&mut Connection,title:&str,emoji:&str)->Result<i64> {
+fn create_checked(db:&mut Connection,title:&str,emoji:&str,brief:&str)->Result<i64> {
     if emoji.chars().count()>32{return Err("Некорректный эмодзи".into());}
     if title.trim().is_empty(){return Err("Укажи название пространства.".into());}
     let tx=db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(err)?;
     tx.execute("UPDATE space_sequence SET last_id=last_id+1",[]).map_err(err)?;
-    tx.execute("INSERT INTO workspace(id,title,brief) SELECT last_id,?1,'' FROM space_sequence",[title.trim()]).map_err(err)?;
+    tx.execute("INSERT INTO workspace(id,title,brief) SELECT last_id,?1,?2 FROM space_sequence",[title.trim(),brief]).map_err(err)?;
     let id=tx.last_insert_rowid();
     tx.execute("INSERT INTO map_state(board,emoji) VALUES(?1,?2)",params![id,emoji]).map_err(err)?;
     tx.commit().map_err(err)?;
@@ -699,11 +724,8 @@ fn set_reference(store:State<'_,Storage>, board:i64, asset:Option<i64>)->Result<
 }
 
 #[tauri::command]
-fn save_workspace(store:State<'_,Storage>, board:i64, title:String, brief:String)->Result<()> {
-    if title.trim().is_empty() {return Err("Укажи название пространства.".into());}
-    let n=store.connection()?.execute("UPDATE workspace SET title=?1,brief=?2 WHERE id=?3",params![title,brief,board]).map_err(err)?;
-    if n!=1 {return Err("Пространство не найдено.".into());}
-    Ok(())
+fn save_workspace(store:State<'_,Storage>,board:i64,title:String,brief:String,automatic:Option<bool>)->Result<()> {
+    brief_history::save(&mut store.connection()?,board,&title,&brief,automatic.unwrap_or(false))
 }
 
 use std::sync::atomic::{AtomicBool,Ordering};
@@ -760,7 +782,7 @@ fn main() {
             app.manage(Storage::open(root).map_err(std::io::Error::other)?);
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![export::save_export,export::export_sizes,library_info,open_data,open_repository,guard_close,finish_close,archive::archive,archive::auto_backup,archive::backups,archive::open_recovered,save_map,set_reference,save_workspace,snapshot,import_images,import_drop,original,preview,edit,save_layout,place,place_group,detach_group,detach,create_space,delete_space])
+        .invoke_handler(tauri::generate_handler![brief_history::brief_versions,brief_history::restore_brief,portable::duplicate_space,portable::transfer_space,export::save_export,export::export_sizes,library_info,open_data,open_repository,guard_close,finish_close,archive::archive,archive::auto_backup,archive::backups,archive::open_recovered,save_map,set_reference,save_workspace,snapshot,import_images,import_drop,original,preview,edit,save_layout,place,place_group,detach_group,detach,create_space,change_tags,set_space_archived,delete_space])
         .run(tauri::generate_context!())
         .expect("Atlas Local could not start");
 }
@@ -771,7 +793,7 @@ fn stale_deletion_preserves_notes_and_ids_are_not_reused(){
     let root=PathBuf::from("target").join(format!("stale-{}",std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     let store=Storage::open(root.clone()).unwrap();
     let mut first=store.connection().unwrap();
-    let id=create_checked(&mut first,"Board","").unwrap();
+    let id=create_checked(&mut first,"Board","","").unwrap();
     let mut other=store.connection().unwrap();
     let note=BoardItem{locked:false,board:id,asset:-1,x:0.,y:0.,width:100.,body:Some("Keep".into()),cluster:0,label:String::new(),style:0,frame:None};
     write_layout(&mut other,id,&[],&[note.clone()],true).unwrap();
@@ -780,8 +802,25 @@ fn stale_deletion_preserves_notes_and_ids_are_not_reused(){
     assert_eq!(saved,vec![note]);
     delete_checked(&mut first,id,"Board","",&saved,None).unwrap();
     let reopened=Storage::open(root).unwrap();
-    let next=create_checked(&mut reopened.connection().unwrap(),"Board","").unwrap();
+    let next=create_checked(&mut reopened.connection().unwrap(),"Board","","").unwrap();
     assert!(next>id);
     assert!(delete_checked(&mut other,id,"Board","",&[],None).is_err());
     assert!(reopened.snapshot().unwrap().spaces.iter().any(|s|s.id==next));
+}
+
+#[test]
+fn clean_template_space(){
+    let mut db=Connection::open_in_memory().unwrap();
+    archive::migrate(&mut db).unwrap();
+    db.execute_batch("UPDATE workspace SET brief='Private';
+        INSERT INTO asset(id,name,file) VALUES(1,'Photo','1.png');
+        INSERT INTO brief_reference(board,asset) VALUES(1,1);
+        INSERT INTO placement VALUES(1,1,30,45,200);").unwrap();
+    let text="1. Событие?\n\n\n2. Когда?\n";
+    let id=create_checked(&mut db,"Poster","🎨",text).unwrap();
+    let brief=|id:i64|db.query_row("SELECT brief FROM workspace WHERE id=?1",[id],|r|r.get::<_,String>(0)).unwrap();
+    assert_eq!(brief(1),"Private");
+    assert_eq!(brief(id),text);
+    assert_eq!(db.query_row("SELECT count(*) FROM brief_reference WHERE board=?1",[id],|r|r.get::<_,i64>(0)).unwrap(),0);
+    assert!(read_layout(&db,Some(id)).unwrap().is_empty());
 }

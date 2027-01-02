@@ -75,13 +75,14 @@ dependencies = [
 
 [[package]]
 name = "atlas-local"
-version = "0.1.0-alpha.3"
+version = "0.1.0-alpha.4"
 dependencies = [
  "base64 0.22.1",
  "image",
  "png",
  "rusqlite",
  "serde",
+ "serde_json",
  "sha2",
  "tauri",
  "tauri-build",

@@ -54,7 +54,13 @@ pub fn migrate(c: &mut Connection) -> Result<()> {
             PRAGMA user_version=4;").map_err(err)?;
     }
     // Optional relation: older v4 workspaces and backups need no data rewrite.
-    tx.execute_batch("CREATE TABLE IF NOT EXISTS asset_fingerprint(
+    tx.execute_batch("CREATE TABLE IF NOT EXISTS archived_space(
+        board INTEGER PRIMARY KEY REFERENCES workspace(id) ON DELETE CASCADE);
+        CREATE TABLE IF NOT EXISTS brief_history(
+        id INTEGER PRIMARY KEY AUTOINCREMENT, board INTEGER NOT NULL REFERENCES workspace(id) ON DELETE CASCADE,
+        saved INTEGER NOT NULL, body TEXT NOT NULL, rolling INTEGER NOT NULL);
+        CREATE INDEX IF NOT EXISTS brief_by_board ON brief_history(board,id);
+        CREATE TABLE IF NOT EXISTS asset_fingerprint(
         asset INTEGER PRIMARY KEY REFERENCES asset(id) ON DELETE CASCADE,
         digest BLOB NOT NULL);
         CREATE INDEX IF NOT EXISTS by_digest ON asset_fingerprint(digest);

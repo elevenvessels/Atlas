@@ -9,13 +9,13 @@ const source=src.slice(src.indexOf('function listSpaces('),src.indexOf('const ma
 const noop=()=>{}
 const saved=[],calls=[],emojis=new Map(),assets=[{id:1}],placements=[{board:2,asset:1}]
 const original={id:2,title:'Earlier',brief:'Keep this',reference:1}
-const ctx={
+const ctx={spaceShortcuts:{visit:noop},
  model:{spaces:[original],map_state:[{board:2,emoji:'',x:10,y:15}],assets,placements},
  board:2,title:{},brief:{focus:noop},pending:false,gesture:null,libraryDrag:null,
  spaces:{value:'2',replaceChildren(...options){this.options=options}},controls:[],
  creator:{open:true,close(){this.open=false}},
  Option:class{constructor(text,id){this.text=text;this.id=id}},
- q:key=>key==='#newTitle'?{value:'  Cover  '}:{textContent:'🎧'},
+ q:key=>key==='#templatePreview'?{textContent:''}:key==='#newTitle'?{value:'  Cover  '}:{textContent:'🎧'},
  localStorage:{getItem:()=>null},draftKey:String,save:async()=>{},tr:t=>t,show:noop,
  boardName:id=>ctx.model.spaces.find(s=>s.id===id).title,
  rememberEmoji:(id,emoji)=>emojis.set(id,emoji),spaceEmoji:id=>emojis.get(id),

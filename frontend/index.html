@@ -13,17 +13,48 @@
 <input id="findInput" type="search" autocomplete="off" autofocus placeholder="Введите запрос" aria-labelledby="findTitle">
 <small id="findStatus" role="status"></small><div id="findList"></div>
 </dialog>
+<dialog id="batchDrop" data-recovery="busy" aria-labelledby="batchTitle">
+<h2 id="batchTitle">Импорт изображений</h2>
+<progress id="batchProgress" aria-labelledby="batchTitle"></progress>
+<p id="batchStatus" role="status"></p>
+<ul id="batchErrors" hidden></ul>
+<button id="batchAction"></button>
+</dialog>
+<dialog id="transfer" data-recovery="busy" aria-labelledby="transferTitle">
+<h2 id="transferTitle" role="status"></h2>
+<progress aria-labelledby="transferTitle"></progress>
+<p id="transferError" role="alert" hidden></p><button id="transferDone" hidden>Закрыть</button>
+</dialog>
+<dialog id="htmlReview" aria-labelledby="reviewHeading">
+<div class="row"><h2 id="reviewHeading">Состав HTML</h2><button id="reviewClose" aria-label="Закрыть">×</button></div>
+<div id="reviewOptions">
+<label><input type="checkbox" id="includeBrief" checked>Бриф</label>
+<label><input type="checkbox" id="includeCover" checked>Обложка</label>
+<label><input type="checkbox" id="includeBoard" checked>Мудборд</label>
+<label><input type="checkbox" id="includeNotes">Все заметки</label>
+</div>
+<small>Проверьте название, ссылки и подписи групп. Изображения можно извлечь из файла.</small>
+<div id="reviewContents" tabindex="0" aria-label="Предпросмотр содержимого"></div>
+<div class="row"><small id="reviewStatus" role="status"></small><button class="primary" id="reviewSave">Сохранить HTML</button></div>
+</dialog>
 <dialog id="exportDialog" aria-labelledby="exportTitle">
 <div class="row"><h2 id="exportTitle">Экспорт пространства</h2><button id="cancelExport" data-icon aria-label="Закрыть"></button></div>
-<p id="rasterHint">PNG и PDF · Вся доска без сетки и элементов управления</p>
+<p id="rasterHint">PNG и PDF · Без сетки и элементов управления</p>
 <div id="exportSummary" hidden>
-<output id="exportSize"></output>
+<div class="row" id="rasterControls">
+<select id="rasterScope" aria-label="Область экспорта"><option value="all">Вся доска</option><option value="picked">Только выделение</option></select>
+<select id="rasterScale" aria-label="Масштаб экспорта"><option value="0.5">0.5×</option><option value="1">1×</option><option value="2" selected>2×</option></select>
+</div>
+<label><input type="checkbox" id="pngAlpha"><span>Прозрачный фон PNG</span></label>
+<output id="exportSize" aria-live="polite"></output>
 <small id="exportLimit" hidden>Масштаб уменьшен. Максимум 8192 пикселя по стороне и 16 777 216 пикселей всего.</small>
 </div>
 <p id="exportState" role="status" aria-atomic="true"></p>
 <progress id="exportMeter" aria-labelledby="exportTitle" hidden></progress>
 <button id="stopExport" hidden>Отмена</button>
 <button id="retryExport" hidden>Повторить попытку</button>
+<button id="saveAtlas" hidden><strong>ATLAS</strong><span>Редактируемое пространство</span>
+<small>Бриф, доска и оригиналы с тегами и описаниями · до 1 ГиБ</small></button>
 <button id="saveHTML" hidden><strong>HTML</strong><span>Бриф и мудборд · Интерактивный просмотр</span>
 <small>Один файл до 64 МБ · Статичные изображения до 4096 пикселей по стороне</small></button>
 <div class="row" id="exportFormats" hidden><button id="savePNG"><strong>PNG</strong><small>Изображение</small></button>
@@ -51,11 +82,19 @@
 </div>
 </dialog>
 <dialog id="spaceMenu" aria-label="Действия с пространством">
-<button id="askRename">Переименовать</button><button id="askDelete" data-icon>Удалить пространство</button>
+<button id="toggleFavorite"></button><button id="duplicateSpace">Дублировать пространство</button><button id="askRename">Переименовать</button><button id="toggleArchive"></button><button id="askDelete" data-icon>Удалить пространство</button>
 </dialog>
 <dialog id="renameDialog"><form id="renameForm" autocomplete="off">
 <h2>Переименовать</h2><input id="renameTitle" aria-label="Название" required maxlength="100" autocomplete="off">
 <div class="row"><button id="cancelRename" type="button">Отмена</button><button class="primary">Сохранить</button></div></form></dialog>
+<dialog id="batchTags" aria-labelledby="batchHeading">
+<div class="row"><h2 id="batchHeading">Теги выделения</h2><button id="batchClose" aria-label="Закрыть">×</button></div>
+<p id="batchInfo"></p>
+<input id="batchValue" autocomplete="off" maxlength="500" list="batchOptions" aria-label="Один тег" placeholder="Один тег" autofocus>
+<datalist id="batchOptions"></datalist>
+<p role="alert" id="batchError"></p>
+<div class="row"><button id="batchRemove">Снять тег</button><button class="primary" id="batchAdd">Добавить тег</button></div>
+</dialog>
 <dialog id="boardMenu" aria-label="Действия на доске"></dialog>
 <dialog id="helpDialog" aria-labelledby="helpTitle"><div class="row"><h2 id="helpTitle">Горячие клавиши</h2><button id="closeHelp" aria-label="Закрыть">×</button></div><div id="keyList"></div></dialog>
 <dialog id="deleteDialog" aria-labelledby="deleteHeading" aria-describedby="deleteNote">
@@ -68,18 +107,49 @@
 <select id="copies" aria-label="Резервная копия" aria-describedby="detail" hidden></select><p id="detail" role="status" aria-atomic="true"></p>
 <button type="button" id="olderCopy" hidden>Выбрать предыдущую копию</button>
 <div class="row"><button value="cancel" autofocus>Отмена</button><button class="primary" id="accept" value="ok"></button></div></form></dialog>
+<dialog id="historyDialog" aria-labelledby="historyTitle">
+<div class="row"><h2 id="historyTitle">История брифа</h2><button id="historyClose" aria-label="Закрыть">×</button></div>
+<small>До 20 предыдущих версий текста. При восстановлении текущий текст останется в истории.</small>
+<select id="historyList" aria-label="Время сохранения" hidden></select>
+<textarea readonly id="historyPreview" aria-label="Предпросмотр версии" hidden></textarea>
+<small id="historyStatus" role="status"></small>
+<button class="primary" id="historyApply" hidden>Восстановить текст</button>
+</dialog>
 <dialog id="creator"><form autocomplete="off" id="create"><h2>Новое пространство</h2>
+<button type="button" id="loadAtlas">Импортировать .atlas как новое пространство</button>
 <label>Название<input autocomplete="off" id="newTitle" required maxlength="100" autofocus></label>
+<label for="briefTemplate">Создать по шаблону<select id="briefTemplate" aria-describedby="templatePreview">
+<option value="">Пустой бриф</option>
+<option value="brand">Брендинг и айдентика</option>
+<option value="poster">Афиша и событие</option>
+<option value="web">Сайт и интерфейс</option>
+</select></label>
+<div id="templatePreview" role="status" tabindex="0" hidden></div>
 <div id="emojiGrid" role="group" aria-label="Эмодзи"></div>
 <div class="row"><button id="cancel" type="button">Отмена</button><button class="primary" data-icon title="Создать"><span>Создать</span></button></div></form></dialog>
+<dialog id="spaceOverview" aria-labelledby="overviewTitle">
+<div class="row"><h2 id="overviewTitle">Пространства</h2><button id="overviewBack">К карте</button></div>
+<input type="search" id="overviewQuery" placeholder="Поиск по названию" aria-label="Поиск по названию" autocomplete="off" autofocus>
+<div class="row">
+<select id="overviewFilter" aria-label="Фильтр пространств">
+<option value="all">Все пространства</option><option value="active">Активные</option><option value="archive">Архив</option><option value="stars">★ Избранное</option>
+</select>
+<select id="overviewSort" aria-label="Сортировка пространств">
+<option value="recent">Сначала недавние</option><option value="title">По названию</option>
+</select>
+</div>
+<small id="overviewCount" role="status"></small>
+<div id="overviewRows"></div>
+</dialog>
 <section id="map" aria-label="Карта пространств">
 <div class="mapTitle"><h1>Пространства</h1><span id="total"></span></div>
 <div id="sky"></div>
 <div id="world"><svg id="threads" aria-hidden="true"></svg></div>
-<div id="mapTools"><button aria-label="Отдалить карту" id="less" data-icon></button><output id="scale"></output><button aria-label="Приблизить карту" id="more" data-icon></button><button id="all" data-icon title="Показать всё"><span>Показать всё</span></button></div>
+<div id="mapTools"><button id="overviewOpen" aria-haspopup="dialog">Список</button><button id="showArchived" aria-pressed="false" hidden></button><button aria-label="Отдалить карту" id="less" data-icon></button><output id="scale"></output><button aria-label="Приблизить карту" id="more" data-icon></button><button id="all" data-icon title="Показать всё"><span>Показать всё</span></button></div>
 </section>
 <main><aside id="drawer" inert><div class="row"><button id="closeLibrary" data-icon aria-label="Закрыть библиотеку"></button><h2>Библиотека</h2><button class="primary" id="import" data-icon title="Импорт…"><span>Импорт…</span></button></div>
 <input autocomplete="off" type="search" id="search" placeholder="Название, тег или описание" aria-label="Поиск по библиотеке">
+<div id="tagBar" hidden><select id="tagFilter" aria-label="Фильтр по тегу"></select><button id="tagReset" aria-label="Сбросить тег">×</button></div>
 <small id="count"></small><div id="library"></div></aside>
 <div id="split" role="separator" aria-label="Ширина библиотеки" aria-orientation="vertical" tabindex="0"></div>
 <section class="board"><div class="row tools" hidden>
@@ -98,7 +168,7 @@
 <button id="clearCover" data-icon hidden title="Убрать референс" aria-label="Убрать референс"></button>
 </div></div>
 <div class="briefCopy">
-<div class="row"><h2>Бриф</h2><small id="dirty" role="status"></small><button id="save" data-icon title="Сохранить" aria-label="Сохранить" disabled></button></div>
+<div class="row"><h2>Бриф</h2><small id="dirty" role="status"></small><button id="briefVersions" aria-haspopup="dialog">История</button><button id="save" data-icon title="Сохранить" aria-label="Сохранить" disabled></button></div>
 <input autocomplete="off" id="title" maxlength="100" aria-label="Название" placeholder="Название" disabled>
 <label for="brief">Описание</label>
 <textarea autocomplete="off" id="brief" placeholder="Задача, аудитория, настроение и ограничения…" disabled></textarea>
@@ -112,6 +182,16 @@
 <div id="stripSource" hidden></div>
 <div class="row"><button id="stripPicker" type="button"></button><output id="stripPicked"></output><strong id="stripHex"></strong></div>
 <div id="paletteSample"></div>
+<details id="paletteExport">
+<summary>Экспорт палитры</summary>
+<div class="row">
+<select id="paletteFormat" aria-label="Формат палитры"><option value="css">CSS</option><option value="txt">HEX (.txt)</option></select>
+<button type="button" id="paletteCopy">Копировать</button>
+<button type="button" id="paletteFile">В файл…</button>
+</div>
+<textarea id="paletteCode" readonly rows="4" spellcheck="false" aria-label="Код палитры"></textarea>
+<small id="paletteResult" role="status"></small>
+</details>
 <label>Цветов<span id="stripScale"><input type="range" min="1" max="12" id="stripCount"><output id="stripTotal" for="stripCount"></output></span></label>
 <label>Скругление<input type="range" min="0" max="50" id="paletteRadius"></label>
 <label>Высота<input type="range" min="6" max="50" id="paletteHeight"></label>
@@ -152,6 +232,17 @@
 <button id="viewerPrev" class="slideArrow" aria-label="Предыдущее изображение"><svg aria-hidden="true" width="23" height="23" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M165.66,202.34a8,8,0,0,1-11.32,11.32l-80-80a8,8,0,0,1,0-11.32l80-80a8,8,0,0,1,11.32,11.32L91.31,128Z"/></svg></button>
 <button id="viewerNext" class="slideArrow" aria-label="Следующее изображение"><svg aria-hidden="true" width="23" height="23" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="currentColor"><path d="M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z"/></svg></button>
 <div id="slideInfo" role="status" aria-atomic="true"><strong id="slideName"></strong><span id="slideCount"></span></div>
+<button id="inspectToggle" aria-expanded="false" aria-controls="inspectPanel" aria-keyshortcuts="I" title="Сведения · I" hidden>Сведения</button>
+<section id="inspectPanel" aria-labelledby="inspectName" tabindex="0" hidden>
+<strong id="inspectName"></strong>
+<small id="inspectSize"></small>
+<div id="inspectTags"></div>
+<p id="inspectDescription"></p>
+<small id="inspectUsage"></small>
+<button id="copyRefName">Копировать название</button>
+<small id="copyRefStatus" role="status"></small>
+<button id="locateReference" hidden>Показать на доске</button>
+</section>
 <button id="viewerClose" data-icon aria-label="Закрыть" title="Закрыть" autofocus></button>
 </dialog>
 <div id="mapPeek" hidden aria-hidden="true"></div>

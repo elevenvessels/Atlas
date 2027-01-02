@@ -31,6 +31,7 @@
    if(!dialog.open)return;
    dialog.close();
    spaceMap.hide();enter(hit.id);
+   if(hit.quick){brief.focus({preventScroll:true});return;}
    if(hit.note!=null){
     tab(false);select(hit.note);focusSelection();
    }else{
@@ -41,7 +42,8 @@
   finally{pending=false;input.disabled=false;}
  }
  function render(){
-  const term=input.value.trim(),hits=term?matches(term):[];
+  const archived=new Set(model.spaces.filter(s=>s.archived).map(s=>s.id));
+  const term=input.value.trim(),hits=term?matches(term):spaceShortcuts.hits();
   list.replaceChildren();list.scrollTop=0;
   status.textContent=!term?tr('Пространства, брифы, заметки и теги'):hits.length?tr('Найдено ')+hits.length:tr('Нет совпадений');
   let offset=0;
@@ -50,9 +52,12 @@
    for(;offset<end;offset++){
     const hit=hits[offset],row=document.createElement('button');
     const meta=document.createElement('small'),line=document.createElement('span'),mark=document.createElement('mark');
-    meta.textContent=tr(hit.kind)+(hit.name?' · '+hit.name:'');
-    mark.textContent=hit.value.slice(hit.start,hit.end);
-    line.append((hit.start>24?'…':'')+hit.value.slice(Math.max(0,hit.start-24),hit.start),mark,hit.value.slice(hit.end,hit.end+90));
+    meta.textContent=(archived.has(hit.id)?tr('Архив')+' · ':'')+tr(hit.kind)+(hit.name?' · '+hit.name:'');
+    if(hit.quick)line.textContent=hit.value;
+    else{
+     mark.textContent=hit.value.slice(hit.start,hit.end);
+     line.append((hit.start>24?'…':'')+hit.value.slice(Math.max(0,hit.start-24),hit.start),mark,hit.value.slice(hit.end,hit.end+90));
+    }
     row.append(meta,line);row.onclick=()=>go(hit);list.append(row);
    }
    if(offset<hits.length){

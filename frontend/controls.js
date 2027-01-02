@@ -73,11 +73,62 @@ viewerPick.hidden=true;
 viewerColor.className='viewerColor';
 viewer.append(viewerPick,viewerColor);
 const previousSlide=q('#viewerPrev'),nextSlide=q('#viewerNext');
+const inspectToggle=q('#inspectToggle'),inspectPanel=q('#inspectPanel'),locateReference=q('#locateReference');
+const copyStatus=q('#copyRefStatus');
+q('#copyRefName').onclick=async()=>{
+ const s=viewing,asset=s?.displayed;
+ if(!asset||s.closing||s.loading)return;
+ let message;
+ try{
+  await navigator.clipboard.writeText(asset.name);
+  message='Название скопировано';
+ }catch{
+  const range=document.createRange();
+  range.selectNodeContents(q('#inspectName'));
+  if(viewing!==s||s.displayed!==asset||inspectPanel.hidden)return;
+  const selection=window.getSelection();
+  selection.removeAllRanges();selection.addRange(range);
+  message='Нажмите Ctrl+C для копирования';
+ }
+ if(viewing===s&&s.displayed===asset&&!inspectPanel.hidden)copyStatus.textContent=tr(message);
+};
+function renderDetails(){
+ copyStatus.textContent='';
+ const s=viewing;
+ if(inspectPanel.hidden||!s?.image)return;
+ const a=s.displayed;
+ q('#inspectName').textContent=a.name;
+ q('#inspectSize').textContent=s.image.naturalWidth+' × '+s.image.naturalHeight+' px';
+ q('#inspectTags').textContent=a.tags?.trim()||tr('Без тегов');
+ q('#inspectDescription').textContent=a.description?.trim()||tr('Без описания');
+ q('#inspectUsage').textContent=usage(a);
+ locateReference.hidden=!s.fromBoard;
+ inspectPanel.scrollTop=0;
+}
+function setDetails(open){
+ inspectPanel.hidden=!open;
+ inspectToggle.setAttribute('aria-expanded',String(open));
+ if(open)renderDetails();
+ revealControls();
+}
+inspectToggle.onclick=()=>setDetails(inspectPanel.hidden);
+locateReference.onclick=async()=>{
+ const s=viewing;
+ if(!s?.fromBoard||s.closing||s.loading||s.pan)return;
+ const entries=[...cards.values()].filter(({p})=>p.asset>0&&libraryId(p)===s.displayed.id);
+ if(!entries.length)return;
+ await closeViewer();
+ setPicked(entries.map(({p})=>p.asset));
+ canvas.focus({preventScroll:true});
+ camera().touched=true;
+ fit(entries,true);
+};
 let idleTimer;
 function revealControls(){
  if(!viewing||viewing.closing)return;
  viewer.classList.remove('idle');
  clearTimeout(idleTimer);
+ if(!inspectPanel.hidden)return;
  idleTimer=setTimeout(()=>viewer.classList.add('idle'),2000);
 }
 for(const type of ['pointermove','pointerdown','wheel','keydown','focusin'])
@@ -90,7 +141,7 @@ function openViewer(asset,source,items){
  if(viewing||pending||gesture||libraryDrag||(!fromEditor&&q('dialog[open]')))return;
  const index=items.findIndex(a=>a.id===asset.id);
  if(index<0)return;
- viewing={items,index,origin:source.getBoundingClientRect(),image:null,closing:false};
+ viewing={items,index,fromBoard:canvas.contains(source),origin:source.getBoundingClientRect(),image:null,closing:false};
  previousSlide.hidden=nextSlide.hidden=items.length<2;
  q('#slideInfo').hidden=true;
  viewer.showModal();
@@ -132,6 +183,9 @@ async function loadSlide(s){
    viewerPick.hidden=false;
    labelAction(viewerPick,'Пипетка');
    s.picker=setupPicker(asset,viewer,image,viewerPick,viewerColor,()=>viewing===s&&s.image===image&&!s.closing,image);
+   s.displayed=asset;
+   inspectToggle.hidden=false;
+   renderDetails();
    q('#slideName').textContent=asset.name;
    q('#slideCount').textContent=(index+1)+tr(' из ')+s.items.length;
    q('#slideInfo').hidden=false;
@@ -152,6 +206,10 @@ async function loadSlide(s){
 viewer.addEventListener('keydown',e=>{
  const s=viewing;
  if(!s||s.closing||e.altKey||e.ctrlKey||e.metaKey)return;
+ if(e.code==='KeyI'&&!e.isComposing&&!e.repeat&&!inspectToggle.hidden&&!viewer.classList.contains('picking')){
+  e.preventDefault();setDetails(inspectPanel.hidden);return;
+ }
+ if(inspectPanel.contains(e.target)&&['ArrowUp','ArrowDown'].includes(e.key))return;
  const step={ArrowLeft:-1,ArrowRight:1,ArrowUp:-1,ArrowDown:1}[e.key];
  if(!step)return;
  e.preventDefault();
@@ -175,6 +233,7 @@ function drawSlide(){
 }
 window.addEventListener('resize',drawSlide);
 viewer.addEventListener('wheel',e=>{
+ if(inspectPanel.contains(e.target))return;
  e.preventDefault();
  const s=viewing;
  if(!s?.image||s.closing||s.pan)return;
@@ -204,6 +263,8 @@ async function closeViewer(){
  const session=viewing;
  if(!session||session.closing)return;
  session.closing=true;
+ inspectToggle.hidden=true;
+ setDetails(false);
  session.picker?.dispose();
  viewerPick.hidden=true;
  clearTimeout(idleTimer);

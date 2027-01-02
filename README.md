@@ -18,7 +18,7 @@ Atlas is a desktop workspace for designers, illustrators and art directors. Keep
 
 ## Install on Windows
 
-Atlas targets Windows 11 x64. Download the [Atlas 0.1.0-alpha.3 installer and checksum](https://github.com/elevenvessels/Atlas/releases/tag/v0.1.0-alpha.3). Back up your work before updating.
+Atlas targets Windows 11 x64. Download the [Atlas 0.1.0-alpha.4 installer and checksum](https://github.com/elevenvessels/Atlas/releases/tag/v0.1.0-alpha.4). Back up your work before updating.
 
 1. Close Atlas. Run the x64 MSI from your chosen release. The installer requires the Microsoft Edge WebView2 Runtime. This build is unsigned. Verify the source and checksum before installing.
 2. Choose a writable installation folder (default `%LOCALAPPDATA%\Atlas`). Optionally enable the desktop shortcut. The wizard is in Russian and installs for the current Windows user.
@@ -57,13 +57,17 @@ Press **Ctrl + K** or click the magnifying glass in the header to search space n
 
 From the brief or moodboard, choose **Export → HTML**. Send the single file to a client. They can open it in a modern browser with JavaScript enabled, switch between the brief and moodboard, drag to pan, scroll to zoom, and click an image to enlarge it. Press **Esc** to close the image or **0** to fit the board. No Atlas account, installation or internet connection is required.
 
-Review the visible text, links and artwork before sending. The presentation includes the current brief, its reference and the items on this board. Recipients can extract the embedded images even though the viewer is read-only. Atlas exports still images up to 4,096 pixels per side. If the file exceeds 64 MiB or an image cannot be read, export stops.
+Choose the sections to include and preview the presentation before saving. Private notes are excluded by default. Review the visible text, links and artwork before sending. Recipients can extract the embedded images even though the viewer is read-only. Atlas exports still images up to 4,096 pixels per side. If the file exceeds 64 MiB or an image cannot be read, export stops.
 
 ### Export a board
 
-In a moodboard, choose **Export** in the header or right-click the background and select **Export board**. Choose **PNG** for a lossless image or **PDF** for a single page with a high-quality JPEG. The file includes all placements, notes, group labels and palettes, including items outside the current view. It uses the current theme background and omits the grid, selection and controls.
+In a moodboard, choose **Export** in the header or right-click the background and select **Export board**. Choose **PNG** for a lossless image or **PDF** for a single page with a high-quality JPEG. Export the whole board or only selected cards and groups. Choose a scale and, for PNG, an optional transparent background. The export omits the grid, selection and controls.
 
 Atlas renders at up to 2× board size and scales the whole layout to fit 8,192 pixels per side and 16,777,216 pixels total. PDF text is rasterized. Choose a destination outside Atlas’s data folder.
+
+### Transfer editable spaces and organize projects
+
+Export a Space as an `.atlas` package (up to 1 GiB, including original images); import it into another Atlas profile as a separate editable space. Packages include the current brief, notes and asset metadata. Use the HTML export with section selection for client-facing presentations. Right-click a space to duplicate, favorite or archive it; switch to the list view for filtered navigation. Use brief templates and local revision history to start projects and recover prior text.
 
 ### Updates and feedback
 
@@ -97,7 +101,7 @@ Guides show matching edges, centers and gaps as you drag. Drop an image back ont
 
 ## Build on Windows
 
-This is a **0.1.0-alpha.3 build** targeting Windows 11 x64. The frontend is plain HTML, CSS and JavaScript embedded in the executable.
+This is a **0.1.0-alpha.4 build** targeting Windows 11 x64. The frontend is plain HTML, CSS and JavaScript embedded in the executable.
 
 Install the Visual Studio Build Tools with **Desktop development with C++** and a Windows SDK, a stable Rust MSVC toolchain, and the Microsoft Edge WebView2 Runtime.
 

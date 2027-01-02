@@ -4,9 +4,11 @@ const exportDialog=q('#exportDialog');
 q('#exportButton').onclick=()=>exportBoard();
 q('#retryExport').onclick=()=>exportBoard();
 q('#stopExport').onclick=q('#cancelExport').onclick=()=>exportDialog.close();
-for(const format of ['png','pdf','html']){
+for(const format of ['png','pdf']){
  q('#save'+format.toUpperCase()).onclick=()=>exportBoard(format);
 }
+
+q('#saveHTML').onclick=()=>exportBoard('review');
 
 // Atlas ships numeric alpha, beta and rc tags and stable releases.
 // Compare components numerically, including e.g. alpha.10 after alpha.9.

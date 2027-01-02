@@ -235,11 +235,72 @@ function renderRows(){
 }
 lib.addEventListener('scroll',renderRows);
 new ResizeObserver(renderRows).observe(lib);
-const searchText=new WeakMap();
+const searchText=new WeakMap(),tagFilter=q('#tagFilter');
+let taggedAssets,tagIndex;
+function tagsOf(asset){
+ return asset.tags.split(',').map(t=>t.trim()).filter(Boolean);
+}
+function indexTags(){
+ if(taggedAssets===model.assets)return;
+ taggedAssets=model.assets;tagIndex=new Map();
+ for(const a of model.assets){
+  for(const name of tagsOf(a)){
+   const key=name.toLowerCase();
+   if(!tagIndex.has(key))tagIndex.set(key,{name,ids:new Set()});
+   tagIndex.get(key).ids.add(a.id);
+  }
+ }
+ const old=tagFilter.value,options=document.createDocumentFragment();
+ options.append(new Option(tr('Все теги'),''));
+ for(const [key,{name,ids}] of [...tagIndex].sort(([a],[b])=>a.localeCompare(b)))
+  options.append(new Option(name+' · '+ids.size,key));
+ tagFilter.replaceChildren(options);
+ tagFilter.value=tagIndex.has(old)?old:'';
+ q('#tagBar').hidden=!tagIndex.size;
+}
+tagFilter.onchange=()=>{lib.scrollTop=0;updateLibrary();};
+q('#tagReset').onclick=()=>{tagFilter.value='';tagFilter.onchange();};
+function batchTags(items){
+ const dialog=q('#batchTags'),field=q('#batchValue'),error=q('#batchError');
+ const add=q('#batchAdd'),remove=q('#batchRemove'),close=q('#batchClose');
+ const unique=new Set(items.filter(p=>p.asset>0).map(libraryId));
+ const shared=new Set(model.spaces.filter(s=>s.id!==board).map(s=>s.reference));
+ for(const p of model.placements)if(p.board!==board)shared.add(libraryId(p));
+ const ids=[...unique].filter(id=>!shared.has(id));
+ const names=new Set(ids.flatMap(id=>tagsOf(assetIndex.get(id))));
+ q('#batchOptions').replaceChildren(...[...names].map(name=>new Option(name,name)));
+ q('#batchInfo').textContent=tr('Оригиналов для правки')+' · '+ids.length+' / '+unique.size+
+  (unique.size>ids.length?' — '+tr('Общие с другими пространствами пропущены')+' · '+(unique.size-ids.length):'');
+ field.value='';error.textContent='';
+ add.disabled=remove.disabled=field.disabled=!ids.length;
+ close.onclick=()=>dialog.close();
+ dialog.oncancel=e=>{if(pending)e.preventDefault();};
+ async function apply(drop){
+  if(pending||!ids.length)return;
+  const tag=field.value.trim();
+  if(!tag||tag.includes(',')){error.textContent=tr('Введите один тег без запятых.');field.focus();return;}
+  pending=close.disabled=field.disabled=add.disabled=remove.disabled=true;
+  try{
+   const changes=await invoke('change_tags',{board,ids,tag,remove:drop});
+   for(const [id,tags] of changes){
+    const a=assetIndex.get(id);a.tags=tags;searchText.delete(a);
+   }
+   taggedAssets=null;updateLibrary();dialog.close();
+   show(tr('Изменено оригиналов')+' · '+changes.length,true);
+  }catch(e){error.textContent=tr(String(e));}
+  finally{pending=close.disabled=field.disabled=add.disabled=remove.disabled=false;}
+ }
+ add.onclick=()=>apply(false);remove.onclick=()=>apply(true);
+ dialog.showModal();
+}
 function updateLibrary(){
  indexModel();
+ indexTags();
+ const tagged=tagIndex.get(tagFilter.value)?.ids;
+ q('#tagReset').disabled=!tagged;
  const terms=search.value.toLowerCase().trim().split(/\s+/).filter(Boolean);
  filtered=model.assets.filter(a=>{
+  if(tagged&&!tagged.has(a.id))return false;
   if(!terms.length)return true;
   if(!searchText.has(a))searchText.set(a,fields.map(k=>a[k]).join(' ').toLowerCase());
   const text=searchText.get(a);
@@ -262,7 +323,7 @@ function updateLibrary(){
    const heading=document.createElement('strong');heading.textContent=tr('Добавьте первые изображения');panel.append(heading);
   }
   action.onclick=()=>{
-   if(model.assets.length){search.value='';updateLibrary();search.focus();}
+   if(model.assets.length){search.value='';tagFilter.value='';updateLibrary();search.focus();}
    else q('#import').click();
   };
   panel.append(empty,action);lib.append(panel);

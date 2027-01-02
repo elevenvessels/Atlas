@@ -1,6 +1,6 @@
 {
   "productName": "Atlas",
-  "version": "0.1.0-alpha.3",
+  "version": "0.1.0-alpha.4",
   "identifier": "local.afterlife.atlas.stage05",
   "build": {
     "frontendDist": "frontend"

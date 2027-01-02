@@ -72,7 +72,35 @@ fn pdf(jpeg: &[u8], width: u32, height: u32) -> Vec<u8> {
     data
 }
 
+// Palette exports only accept 1–12 RGB hex values, never arbitrary CSS.
+fn palette_bytes(data:&[u8],ext:&str)->Result<Vec<u8>>{
+    if data.is_empty() || data.len()>96 {return Err("format".into());}
+    let text=std::str::from_utf8(data).map_err(|_|"format")?;
+    let mut output=String::new();
+    if ext=="css"{output.push_str(":root {\n");}
+    for (i,color) in text.lines().enumerate(){
+        if i>=12 || color.len()!=7 || !color.starts_with('#') ||
+            !color[1..].bytes().all(|b|b.is_ascii_hexdigit()){
+            return Err("format".into());
+        }
+        if ext=="css"{output.push_str(&format!("  --atlas-{}: {color};\n",i+1));}
+        else{output.push_str(color);output.push('\n');}
+    }
+    if ext=="css"{output.push_str("}\n");}
+    Ok(output.into_bytes())
+}
+
+#[test]
+fn palette_formats(){
+    let input=b"#1199FF\n#222222\n";
+    assert_eq!(palette_bytes(input,"txt").unwrap(),input);
+    assert_eq!(palette_bytes(input,"css").unwrap(),b":root {\n  --atlas-1: #1199FF;\n  --atlas-2: #222222;\n}\n");
+    assert!(palette_bytes(b"#11FF00\n@import","css").is_err());
+    assert!(palette_bytes(&b"#123456\n".repeat(13),"txt").is_err());
+}
+
 fn encode(data: Vec<u8>, ext: &str) -> Result<Vec<u8>> {
+    if matches!(ext,"css"|"txt"){return palette_bytes(&data,ext);}
     if ext == "html" {
         if data.len() > 64 << 20 { return Err("size".into()); }
         let page = std::str::from_utf8(&data).map_err(|_| "format")?;
@@ -93,7 +121,7 @@ fn encode(data: Vec<u8>, ext: &str) -> Result<Vec<u8>> {
     Ok(if ext=="pdf" { pdf(&data,w,h) } else { data })
 }
 
-fn filename(title: &str, ext: &str) -> String {
+pub(super) fn filename(title: &str, ext: &str) -> String {
     let clean: String = title.chars().take(80).map(|c| {
         if c.is_control() || r#"\/:*?"<>|"#.contains(c) { '_' } else { c }
     }).collect();
@@ -103,6 +131,10 @@ fn filename(title: &str, ext: &str) -> String {
 // Only a path picked by the native dialog is accepted. Never silently change
 // the extension after its overwrite confirmation or write inside Atlas data.
 fn save(path: &Path, base: &Path, ext: &str, data: &[u8]) -> Result<()> {
+    save_stream(path,base,ext,|file|file.write_all(data).map_err(err))
+}
+
+pub(super) fn save_stream(path:&Path,base:&Path,ext:&str,write:impl FnOnce(&mut File)->Result<()>)->Result<()> {
     let dir = path.parent().ok_or("path")?.canonicalize().map_err(err)?;
     if !path.extension().is_some_and(|s|s.eq_ignore_ascii_case(ext))
         || path.file_name().is_none_or(|s|s.to_string_lossy().contains(':'))
@@ -112,9 +144,9 @@ fn save(path: &Path, base: &Path, ext: &str, data: &[u8]) -> Result<()> {
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map_err(err)?.as_nanos();
     let temp = dir.join(format!(".atlas-{}-{stamp}.tmp",std::process::id()));
     let mut file = File::create_new(&temp).map_err(err)?;
-    let written = file.write_all(data).and_then(|_|file.sync_all());
+    let written = write(&mut file).and_then(|_|file.sync_all().map_err(err));
     drop(file);
-    if let Err(e) = written.and_then(|_|fs::rename(&temp,path)) {
+    if let Err(e) = written.and_then(|_|fs::rename(&temp,path).map_err(err)) {
         let _ = fs::remove_file(temp);
         return Err(err(e));
     }
@@ -130,6 +162,8 @@ pub async fn save_export(app: tauri::AppHandle, request: tauri::ipc::Request<'_>
         "png" => "png",
         "pdf" => "pdf",
         "html" => "html",
+        "css" => "css",
+        "txt" => "txt",
         _ => return Err("format".into())
     };
     let name = String::from_utf8(STANDARD.decode(header("x-name")?).map_err(err)?).map_err(err)?;

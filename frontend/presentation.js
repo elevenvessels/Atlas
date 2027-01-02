@@ -12,6 +12,8 @@ function atlasPresentation(data){
  $('name').textContent=$('heading').textContent=data.title;
  $('briefTab').textContent=$('eyebrow').textContent=t('Бриф','Brief');
  $('boardTab').textContent=t('Мудборд','Moodboard');
+ $('briefTab').hidden=data.includeBrief===false;
+ $('boardTab').hidden=data.includeBoard===false;
  $('fit').textContent=t('Показать всё','Fit all');
  $('minus').ariaLabel=t('Отдалить','Zoom out');
  $('plus').ariaLabel=t('Приблизить','Zoom in');
@@ -145,7 +147,7 @@ function atlasPresentation(data){
   }else return;
   e.preventDefault();
  };
- tab(false);
+ tab(data.includeBrief===false);
 }
 
 const presentationCSS=`
@@ -292,8 +294,9 @@ const htmlPresentation=(()=>{
   return {...rect,text:p.body,style:{backgroundColor:css('paper'),color:css('pen'),
    borderColor:css('stroke'),textAlign:css('align'),fontWeight:css('weight'),fontSize:css('type')}};
  }
- async function create(entries,plan,progress){
-  const reference=model.spaces.find(s=>s.id===board).reference;
+ async function create(entries,plan,progress,options={}){
+  const {includeBrief=true,includeCover=true,includeBoard=true}=options;
+  const reference=includeBrief&&includeCover?model.spaces.find(s=>s.id===board).reference:null;
   const ids=new Set();
   if(reference)ids.add(reference);
   for(const {p} of entries)if(p.asset>0)ids.add(libraryId(p));
@@ -310,7 +313,7 @@ const htmlPresentation=(()=>{
    color:(p.frame?.[0]??-1)<0?'var(--accent)':frameHex(p.frame[0])
   }));
   const bounds=plan?{x:-plan.x,y:-plan.y,w:plan.worldWidth,h:plan.worldHeight}:{x:0,y:0,w:640,h:360};
-  return documentBytes({...theme(),title:title.value,brief:brief.value,cover:reference?index.get(reference):null,
+  return documentBytes({...theme(),title:title.value,includeBrief,includeBoard,brief:includeBrief?brief.value:'',cover:reference?index.get(reference):null,
    images,groups,bounds,items:entries.map(entry=>card(entry,index))},document.documentElement.lang);
  }
  return {fromBrief,create};

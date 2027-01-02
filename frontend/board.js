@@ -6,7 +6,7 @@ const camera=()=>cameras.get(board);
 const clamp=(value,lo,hi)=>Math.max(lo,Math.min(hi,value));
 const controls=[spaces,title,brief,q('#save'),q('#backup'),q('#restore'),q('#new')];
 function listSpaces(){
- spaces.replaceChildren(...model.spaces.map(s=>new Option([spaceEmoji(s.id),s.title].filter(Boolean).join(' '),s.id)));
+ spaces.replaceChildren(...model.spaces.map(s=>new Option([s.archived?tr('Архив')+' · ':'',spaceEmoji(s.id),s.title].filter(Boolean).join(' '),s.id)));
  spaces.value=board;
 }
 function enter(id){
@@ -21,7 +21,7 @@ function enter(id){
    q('#dirty').textContent=tr('Черновик восстановлен');
   }
  }catch{}
- listSpaces();tab(true);
+ listSpaces();tab(true);spaceShortcuts.visit(id);
 }
 const mainPane=q('main'),drawer=q('#drawer'),cover=q('#cover');
 let referenceImage=null;
@@ -108,7 +108,7 @@ function save(auto=false){
  saving=saving.catch(()=>{}).then(async()=>{
   if(!dirty)return;
   const raw=title.value,data={board,title:raw.trim(),brief:brief.value};
-  await invoke('save_workspace',data);
+  await invoke('save_workspace',{...data,automatic:auto});
   Object.assign(model.spaces.find(s=>s.id===data.board),{title:data.title,brief:data.brief});
   if(board===data.board&&title.value===raw&&brief.value===data.brief){
    if(!auto)title.value=data.title;
@@ -194,13 +194,56 @@ async function recover(){
  show(tr('Восстановлено отдельно: ')+path);
  if(await decide('Открыть копию?','Открыть',path))await invoke('open_recovered',{name:path.split(/[\\/]/).pop()});
 }
-async function workspace(action){
+async function transferSpace(id,duplicate=false){
+ const dialog=q('#transfer'),message=q('#transferError'),done=q('#transferDone'),meter=dialog.querySelector('progress');
+ const heading=q('#transferTitle');
+ heading.textContent=tr(duplicate?'Копирование пространства и оригиналов…':id?'Подготовка и экспорт пространства…':'Проверка и импорт пространства…');
+ message.hidden=done.hidden=true;
+ meter.hidden=false;
+ dialog.oncancel=e=>{if(done.hidden)e.preventDefault();};
+ done.onclick=()=>dialog.close();
+ dialog.showModal();
+ try{
+  const result=await invoke(duplicate?'duplicate_space':'transfer_space',{board:id,english:document.documentElement.lang==='en'});
+  dialog.close();
+  if(!result)show(tr('Операция отменена.'),true);
+  return result;
+ }catch(error){
+  heading.textContent=tr(duplicate?'Не удалось создать копию':id?'Экспорт не выполнен':'Импорт не выполнен');
+  meter.hidden=true;
+  message.textContent=tr(String(error));
+  message.hidden=done.hidden=false;
+  done.focus();
+  return null;
+ }
+}
+q('#saveAtlas').onclick=()=>workspace('pack');
+q('#loadAtlas').onclick=()=>workspace('unpack');
+async function workspace(action,source){
  const next=Number(spaces.value);
  spaces.value=board;
  if(pending||gesture||libraryDrag)return;
  pending=true;controls.forEach(el=>el.disabled=true);
  try{
   await save();
+  if(action==='pack'){
+   q('#exportDialog').close();
+   if(await transferSpace(board))show(tr('Пространство экспортировано.'),true);
+  }
+  if(action==='unpack'||action==='duplicate'){
+   const duplicate=action==='duplicate';
+   if(duplicate){
+    if(!await decide('Дублировать пространство?','Дублировать',source.title+' · '+tr('Бриф, доска и оригиналы займут дополнительное место.')))return;
+   }else creator.close();
+   const id=await transferSpace(duplicate?source.id:null,duplicate);
+   if(id){
+    try{model=await invoke('snapshot');}
+    catch{throw tr(duplicate?'Копия создана. Перезапусти Atlas, чтобы увидеть её.':'Импорт завершён. Открой карту заново.');}
+    rememberEmoji(id,model.map_state.find(m=>m.board===id)?.emoji??'');
+    await spaceMap.transition(()=>{spaceMap.hide();enter(id);});
+    show(tr('Пространство · ')+boardName(id));
+   }
+  }
   if(action==='map')await spaceMap.transition(()=>{
    library(false);clearBoard();clearImages(lib);rows.clear();
    referenceImage?.remove();referenceImage=null;
@@ -211,14 +254,19 @@ async function workspace(action){
   if(action==='create'){
    const emoji=q('#emojiGrid [aria-pressed=true]')?.textContent??'';
    const name=q('#newTitle').value.trim();
-   const id=await invoke('create_space',{emoji,title:name});
+   const initialBrief=q('#templatePreview').textContent;
+   const id=await invoke('create_space',{emoji,title:name,initialBrief});
    // The new space and map entry are committed together. A second read could
    // fail after creation and leave the user looking at a stale map.
-   model.spaces=model.spaces.concat({id,title:name,brief:'',reference:null});
+   model.spaces=model.spaces.concat({id,title:name,brief:initialBrief,reference:null});
    model.map_state=model.map_state.concat({board:id,emoji,x:null,y:null});
    creator.close();
    rememberEmoji(id,emoji);
    await spaceMap.transition(()=>{spaceMap.hide();enter(id);});
+   if(initialBrief){
+    const start=initialBrief.indexOf('\n')+1;
+    brief.setSelectionRange(start,start);brief.scrollTop=0;
+   }
   }
   if(action==='save')show(tr('Бриф сохранён.'),true);
   if(action==='restore')await recover();
@@ -232,7 +280,45 @@ async function workspace(action){
  finally{pending=false;controls.forEach(el=>el.disabled=false);if(action==='create'&&!brief.hidden)brief.focus();}
 }
 spaces.onchange=()=>workspace('switch');
-q('#new').onclick=()=>{q('#newTitle').value='';resetEmoji();creator.showModal();};
+// Fixed prompts only. The preview is the exact text inserted at creation.
+const briefTemplates={
+ brand:[
+  ['Что предлагает бренд и чем отличается от конкурентов?','What does the brand offer and how does it stand out?'],
+  ['Для кого он создан и в какой ситуации его выбирают?','Who chooses it and in what situation?'],
+  ['Какие три качества должна передавать айдентика?','Which three qualities should the identity convey?'],
+  ['Что сохранить из прежнего стиля? Чего избегать?','What should stay from the current identity? What should we avoid?'],
+  ['Где будет использоваться айдентика и какие версии нужны?','Where will the identity appear and which variants are needed?'],
+  ['Какие файлы передаём, кому и к какой дате?','Which files are due, who receives them and when?']
+ ],
+ poster:[
+  ['Как называется событие и что в нём главное?','What is the event called and what makes it worth attending?'],
+  ['Когда и где оно пройдёт? Укажите часовой пояс и адрес.','When and where will it take place? Include the time zone and address.'],
+  ['Кто увидит афишу и что должен заметить первым?','Who will see the poster and what should they notice first?'],
+  ['Какой текст, логотипы и отметки обязательны?','Which copy, logos and credits are required?'],
+  ['Как купить билет или зарегистрироваться?','How do people buy tickets or register?'],
+  ['Какие размеры, вылеты для печати и сроки нужны?','Which dimensions, print bleeds and deadlines apply?']
+ ],
+ web:[
+  ['Какую задачу посетитель должен решить?','Which task should visitors complete?'],
+  ['Откуда он приходит и какое действие будет целевым?','Where do visitors come from and what action counts as success?'],
+  ['Какие экраны и переходы нужны для основного сценария?','Which screens and transitions form the main flow?'],
+  ['Что показывать при загрузке, ошибке и отсутствии данных?','What should appear while loading, on error and when there is no data?'],
+  ['Какие устройства, языки и требования доступности учесть?','Which devices, languages and accessibility requirements matter?'],
+  ['Кто готовит контент, принимает макеты и когда нужен результат?','Who supplies content, who approves designs and when is delivery due?']
+ ]
+};
+const templateChoice=q('#briefTemplate'),templatePreview=q('#templatePreview');
+function previewTemplate(){
+ const prompts=briefTemplates[templateChoice.value]||[];
+ const language=document.documentElement.lang==='en'?1:0;
+ templatePreview.textContent=prompts.map((pair,i)=>(i+1)+'. '+pair[language]+'\n').join('\n\n');
+ templatePreview.hidden=!prompts.length;
+ templatePreview.scrollTop=0;
+}
+templateChoice.onchange=previewTemplate;
+q('#new').onclick=()=>{
+ q('#newTitle').value='';templateChoice.value='';previewTemplate();resetEmoji();creator.showModal();
+};
 q('#cancel').onclick=()=>creator.close();
 q('#create').onsubmit=e=>{e.preventDefault();workspace('create');};
 for(const id of ['save','backup','restore'])q('#'+id).onclick=()=>workspace(id);
@@ -276,6 +362,31 @@ async function duplicateSelection(keys=selectedEmpty?new Set(['frame-'+selectedE
   setPicked(copies.map(p=>p.asset).filter(Boolean));draw();
   if(!pickedIds.size)selectEmpty(copies[0].cluster);
  }
+}
+// Keep the selection's top-left corner and use cached world sizes only.
+function arrangeCards(before,rows,mode,views){
+ const gap=24;
+ const columns=mode==='row'?rows.length:mode==='column'?1:Math.ceil(Math.sqrt(rows.length));
+ const order=rows.slice().sort(mode==='row'
+  ?(a,b)=>a.x-b.x||a.y-b.y||a.asset-b.asset
+  :(a,b)=>a.y-b.y||a.x-b.x||a.asset-b.asset);
+ const widths=Array(columns).fill(0),heights=Array(Math.ceil(rows.length/columns)).fill(0);
+ let left=Infinity,top=Infinity;
+ for(const [i,p] of order.entries()){
+  left=Math.min(left,p.x);top=Math.min(top,p.y);
+  const col=i%columns,row=Math.floor(i/columns);
+  widths[col]=Math.max(widths[col],p.width);
+  if(columns===rows.length)continue;
+  const view=views.get(p.asset);
+  if(!view||(p.asset>0&&!view.measured)||!Number.isFinite(view.ratio)||view.ratio<=0)return null;
+  heights[row]=Math.max(heights[row],Math.ceil(p.width*view.ratio));
+ }
+ function offsets(sizes,start){
+  return sizes.map(size=>{const pos=start;start+=size+gap;return pos;});
+ }
+ const xs=offsets(widths,left),ys=offsets(heights,top);
+ const positions=new Map(order.map((p,i)=>[p.asset,{...p,x:xs[i%columns],y:ys[Math.floor(i/columns)]}]));
+ return before.map(p=>positions.get(p.asset)??p);
 }
 function focusSelection(){
  const list=pickedItems().filter(Boolean);
@@ -352,9 +463,20 @@ canvas.oncontextmenu=e=>{
     else action('Править заметку',()=>openNote(one));
    }
   }
+  if(rows.some(p=>p.asset>0))action('Теги выделения',()=>batchTags(rows));
   if(whole&&!locked)action('Изменить группу',()=>renameGroup(whole));
   action('Приблизить выделение',focusSelection,'F');
   action('Дублировать',()=>duplicateSelection(keys),'Ctrl + D');
+  if(!locked&&rows.length>1&&rows.every(p=>p.asset&&!p.cluster)){
+   function arrange(mode){
+    const after=arrangeCards(before,rows,mode,cards);
+    if(!after)return show(tr('Не удалось определить размеры. Проверьте загрузку карточек.'),true);
+    commitLayout(before,after,false,'Карточки выровнены');
+   }
+   action('Выровнять в ряд',()=>arrange('row'));
+   action('Выровнять в столбец',()=>arrange('column'));
+   if(rows.length>2)action('Разложить по сетке',()=>arrange('grid'));
+  }
   if(!locked&&one.asset&&(whole||rows.length>1)){
    action(whole?'Разгруппировать':'Сгруппировать',()=>changeGroup(!!whole),whole?'Ctrl + Shift + G':'Ctrl + G');
   }
@@ -802,7 +924,10 @@ async function bindStrip(id){
  const existing=target?cards.get(target)?.p:null;
  if(target&&existing?.style!==128)return;
  const data=existing?stripData(existing):{radius:15,height:14};
- if(existing)resizeSwatches(colors,data.colors.length,sampleColors(entry.img,12),[]);
+ if(existing){
+  resizeSwatches(colors,data.colors.length,sampleColors(entry.img,12),[]);
+  if(colors.join()!==data.colors.join()&&!await decide('Заменить цвета палитры?','Заменить',colors.join(' · ')))return;
+ }
  const asset=target||before.reduce((n,p)=>Math.min(n,p.asset-1),-1);
  const strip={...(existing||{board,asset,x:src.x,y:src.y+src.width*entry.img.naturalHeight/entry.img.naturalWidth+12/camera().z,
   width:src.width,cluster:0,label:'',frame:null}),style:128,body:stripBody({...data,source:id,colors})};
@@ -859,7 +984,39 @@ function previewStrip(){
  sample.style.height=h+'px';
  sample.firstChild.style.borderRadius=h*data.radius/100+'px';
 }
+const paletteCode=q('#paletteCode'),paletteFormat=q('#paletteFormat'),paletteResult=q('#paletteResult');
+function refreshPaletteCode(){
+ const css=paletteFormat.value==='css';
+ paletteCode.value=css?':root {\n'+stripColors.map((hex,i)=>'  --atlas-'+(i+1)+': '+hex+';').join('\n')+'\n}\n':stripColors.join('\n')+'\n';
+ paletteResult.textContent='';
+}
+paletteFormat.onchange=refreshPaletteCode;
+q('#paletteCopy').onclick=async()=>{
+ const code=paletteCode.value,session=stripSession;
+ try{
+  await navigator.clipboard.writeText(code);
+  if(session===stripSession&&code===paletteCode.value)paletteResult.textContent=tr('Палитра скопирована');
+ }catch{
+  if(session!==stripSession||!paletteDialog.open)return;
+  paletteCode.focus();paletteCode.select();
+  paletteResult.textContent=tr('Нажмите Ctrl+C, чтобы скопировать код');
+ }
+};
+q('#paletteFile').onclick=async()=>{
+ const session=stripSession,button=q('#paletteFile'),ext=paletteFormat.value;
+ const name=boardName(board)+' - '+tr('Палитра');
+ const headers={'x-format':ext,'x-name':btoa(String.fromCharCode(...new TextEncoder().encode(name)))};
+ const bytes=new TextEncoder().encode(stripColors.join('\n')+'\n');
+ button.disabled=true;paletteResult.textContent='';
+ try{
+  const saved=await invoke('save_export',bytes,{headers});
+  if(session===stripSession)paletteResult.textContent=tr(saved?'Палитра экспортирована':'Операция отменена.');
+ }catch(error){
+  if(session===stripSession)paletteResult.textContent=tr('Ошибка: ')+tr(String(error));
+ }finally{button.disabled=false;}
+};
 function paintSwatches(){
+ refreshPaletteCode();
  const row=stripSample.firstChild;
  for(let i=0;i<stripColors.length;i++){
   const b=row.children[i],hex=stripColors[i];
@@ -946,6 +1103,7 @@ function openStrip(id){
    if(current())img.src=url;
   },()=>{if(current())img.src=entry.img.src;});
  }else q('#stripPicked').textContent=tr('Палитра без привязки');
+ q('#paletteExport').open=false;
  paletteDialog.showModal();renderSwatches();
 }
 radiusInput.oninput=heightInput.oninput=previewStrip;
@@ -1037,8 +1195,11 @@ function draw(){
   const {item,p}=view;
   const x=p.x*c.z+c.x,top=p.y*c.z+c.y,width=p.width*c.z;
   if(!updateVisibility(view,x,top,width,w,h))continue;
-  if(view.left!==x){view.left=x;item.style.left=x+'px';}
-  if(view.top!==top){view.top=top;item.style.top=top+'px';}
+  // Translate independently of the entry animation's transform.
+  if(view.left!==x||view.top!==top){
+   view.left=x;view.top=top;
+   item.style.translate=x+'px '+top+'px';
+  }
   const resized=view.width!==width||view.height!==width*view.ratio;
   if(view.width!==width){view.width=width;item.style.width=width+'px';}
   if(resized){
@@ -1953,7 +2114,7 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Escape'&&gesture&&!gesture.hand&&!groupTool){
   e.preventDefault();cancel();return;
  }
- if(!canvas.hidden&&!e.target.closest?.('input,textarea,select,[contenteditable=true]')&&!e.altKey){
+ if(!canvas.hidden&&!e.isComposing&&!e.target.isContentEditable&&!e.target.closest?.('input,textarea,select,[contenteditable=true]')&&!e.altKey){
   const mod=e.ctrlKey||e.metaKey;
   if((mod&&['Digit0','Numpad0','KeyD'].includes(e.code))||(!mod&&e.code==='KeyF')){
    e.preventDefault();
@@ -1995,6 +2156,62 @@ document.addEventListener('keydown',e=>{
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();workspace('save');}
 });
 
+
+(()=>{
+ const dialog=q('#historyDialog'),list=q('#historyList'),preview=q('#historyPreview');
+ const apply=q('#historyApply'),close=q('#historyClose'),status=q('#historyStatus');
+ let versions=[],expected='';
+ function busy(on){
+  pending=on;close.disabled=list.disabled=apply.disabled=on;
+  dialog.dataset.recovery=on?'busy':'';
+ }
+ function display(){
+  const item=versions[list.selectedIndex];
+  preview.value=item.text;preview.scrollTop=0;
+  apply.disabled=item.text===expected;
+  status.textContent=apply.disabled?tr('Совпадает с текущим текстом.'):item.text?'':tr('Пустой бриф');
+ }
+ list.onchange=display;
+ close.onclick=()=>dialog.close();
+ dialog.oncancel=e=>{if(pending)e.preventDefault();};
+ dialog.onclose=()=>{
+  versions=[];expected='';list.replaceChildren();preview.value='';
+ };
+ q('#briefVersions').onclick=async()=>{
+  if(pending||closing||!board||dialog.open)return;
+  list.hidden=preview.hidden=apply.hidden=true;
+  status.textContent=tr('Загрузка…');
+  dialog.showModal();busy(true);
+  try{
+   await save();
+   expected=brief.value;
+   versions=await invoke('brief_versions',{board});
+   if(!versions.length){status.textContent=tr('Предыдущих версий пока нет.');return;}
+   list.replaceChildren(...versions.map((v,i)=>{
+    const time=new Date(v.saved*1000).toLocaleString(document.documentElement.lang);
+    return new Option(time+' · '+(v.text.trim().slice(0,42)||tr('Пустой бриф')),String(i));
+   }));
+   list.hidden=preview.hidden=apply.hidden=false;
+  }catch(e){status.textContent=tr('Ошибка: ')+tr(String(e));}
+  finally{busy(false);}
+  if(versions.length){display();list.focus();}
+ };
+ apply.onclick=async()=>{
+  if(pending||closing||apply.disabled)return;
+  const version=versions[list.selectedIndex].id;
+  if(!await decide('Восстановить эту версию?','Восстановить текст',tr('Текущий текст сохранится в истории.')))return;
+  busy(true);
+  try{
+   const restored=await invoke('restore_brief',{board,version,expected});
+   model.spaces.find(s=>s.id===board).brief=restored;
+   brief.value=restored;brief.scrollTop=0;
+   dirty=false;q('#dirty').textContent=tr('Сохранено');
+   dialog.close();brief.focus();show(tr('Бриф восстановлен.'),true);
+  }catch(e){status.textContent=tr('Ошибка: ')+tr(String(e));}
+  finally{busy(false);}
+ };
+})();
+
 // WebView2 supplies file bytes, never a path that could be opened by the renderer.
 function fileTarget(el){
  if(pending||gesture||libraryDrag||document.body.classList.contains('home')||q('dialog[open]'))return null;
@@ -2023,6 +2240,7 @@ document.addEventListener('drop',e=>{
  return importFiles(target,files,e.clientX,e.clientY);
 });
 document.addEventListener('paste',e=>{
+ if(e.defaultPrevented||e.target.isContentEditable||e.target.closest?.('input,textarea,select,[contenteditable]'))return;
  const target=fileTarget(canvas.hidden?referenceArea:canvas);
  if(!target||!e.clipboardData)return;
  const files=Array.from(e.clipboardData.files).filter(f=>/^image\/(png|jpeg|webp)$/i.test(f.type)||/\.(png|jpe?g|webp)$/i.test(f.name));
@@ -2038,17 +2256,55 @@ document.addEventListener('paste',e=>{
  }
  return importFiles(target,files,r.left+r.width/2+offset,r.top+r.height/2+offset);
 });
+function batchFeedback(total){
+ const dialog=q('#batchDrop'),meter=q('#batchProgress'),status=q('#batchStatus');
+ const list=q('#batchErrors'),button=q('#batchAction');
+ let stopped=false;
+ list.replaceChildren();list.hidden=true;
+ meter.hidden=false;meter.max=total;meter.value=0;
+ status.textContent='';
+ button.textContent=tr('Остановить после файла');button.disabled=false;
+ button.onclick=()=>{
+  stopped=true;button.disabled=true;
+  button.textContent=tr('Завершаю текущий файл…');
+ };
+ dialog.oncancel=e=>{e.preventDefault();button.click();};
+ dialog.showModal();
+ return {
+  get stopped(){return stopped;},
+  start(index,name){
+   status.textContent=(index+1)+' / '+total+' · '+name;
+   button.disabled=index+1===total;
+  },
+  advance(done){meter.value=done;},
+  refresh(){button.disabled=true;status.textContent=tr('Обновляю библиотеку…');},
+  finish(summary,errors){
+   dialog.oncancel=null;
+   if(!errors.length&&!stopped){dialog.close();return;}
+   meter.hidden=true;status.textContent=summary;
+   list.hidden=!errors.length;
+   for(const error of errors){
+    const item=document.createElement('li');item.textContent=error;list.append(item);
+   }
+   button.disabled=false;button.textContent=tr('Закрыть');
+   button.onclick=()=>dialog.close();button.focus();
+  }
+ };
+}
 async function importFiles(target,files,clientX,clientY){
  const onBoard=target===canvas;
  const before=onBoard?boardLayout():null;
  const rect=canvas.getBoundingClientRect(),c={...camera()};
  if(onBoard)camera().touched=true;
  pending=true;q('#import').disabled=true;
- let added=0,reused=0,last;
- const errors=[];
+ let added=0,reused=0,processed=0;
+ const errors=[],placed=[];
+ const batch=files.length>1?batchFeedback(files.length):null;
  try{
   show(tr('Импорт изображений…'));
   for(const file of files){
+   if(batch?.stopped)break;
+   batch?.start(processed,file.name);
    try{
     if(file.size>20*1024*1024)throw Error(tr('Файл не больше 20 МБ.'));
     const headers={
@@ -2065,20 +2321,33 @@ async function importFiles(target,files,clientX,clientY){
     }
     const bytes=new Uint8Array(await file.arrayBuffer());
     const result=await invoke('import_drop',bytes,{headers});
-    last=result.id;
+    if(onBoard)placed.push(result.id);
     if(result.reused)reused++;
     added++;
    }catch(error){errors.push(file.name+' — '+tr(error.message||String(error)));}
+   batch?.advance(++processed);
   }
+  batch?.refresh();
   if(added){
    model=await invoke('snapshot');update(true);
-   if(onBoard){rememberChange(before,boardLayout());select(last);}
+   if(onBoard){
+    rememberChange(before,boardLayout());
+    setPicked(placed);draw();
+   }
   }
-  let message=tr('Добавлено: ')+(added-reused)+'.';
+  let message=onBoard?tr('Размещено на доске: ')+added:tr('Добавлено: ')+(added-reused)+'.';
   if(reused)message+=' · '+tr('Уже в библиотеке: ')+reused;
-  if(errors.length)message+=tr(' Пропущено: ')+errors.length+'. '+errors.slice(0,2).join(' · ');
-  if(added&&!errors.length)show(tr('Пространство · ')+boardName(board));
-  show(message,added>0&&!errors.length);
- }catch(error){show(tr('Ошибка: ')+tr(String(error)));}
+  if(errors.length)message+=tr(' Пропущено: ')+errors.length+'.';
+  if(batch?.stopped)message+=' · '+tr('Осталось без обработки: ')+(files.length-processed);
+  if(!batch&&errors.length)message+=' '+errors[0];
+  batch?.finish(message,errors);
+  const complete=added>0&&!errors.length&&!batch?.stopped;
+  if(complete)show(tr('Пространство · ')+boardName(board));
+  show(message,complete);
+ }catch(error){
+  const message=added?tr('Файлы могли сохраниться. Перезапусти Atlas перед повтором.'):tr('Ошибка: ');
+  const reason=tr(String(error));
+  batch?.finish(message,[...errors,reason]);show(message+' '+reason);
+ }
  finally{pending=false;q('#import').disabled=false;}
 }

@@ -1,4 +1,41 @@
 'use strict';
+// Local navigation preferences are scoped to the active workspace.
+const spaceShortcuts=(()=>{
+ let favorites=[],recent=[];
+ const key=()=> 'atlas.shortcuts.v1.'+model.profile;
+ const without=(ids,id)=>ids.filter(value=>value!==id);
+ function load(){
+  let data;
+  try{data=JSON.parse(localStorage.getItem(key()));}catch{}
+  const valid=new Set(model.spaces.map(s=>s.id));
+  const clean=ids=>Array.isArray(ids)?[...new Set(ids.filter(id=>valid.has(id)))]:[];
+  favorites=clean(data?.favorites);
+  recent=clean(data?.recent).slice(0,8);
+ }
+ function persist(){
+  try{localStorage.setItem(key(),JSON.stringify({favorites,recent}));}
+  catch{show(tr('Быстрый доступ сохранён только до закрытия окна.'),true);}
+ }
+ function visit(id){
+  if(!id||recent[0]===id)return;
+  recent=[id,...without(recent,id)].slice(0,8);persist();
+ }
+ function toggle(id){
+  favorites=favorites.includes(id)?without(favorites,id):[id,...favorites];persist();
+ }
+ function forget(id){
+  favorites=without(favorites,id);recent=without(recent,id);persist();
+ }
+ function hits(){
+  const byId=new Map(model.spaces.map(s=>[s.id,s]));
+  const pinned=new Set(favorites);
+  return [...favorites,...recent.filter(id=>!pinned.has(id))].filter(id=>byId.has(id)).map(id=>({
+   id,kind:pinned.has(id)?'★ Избранное':'Недавние',quick:true,
+   value:dirty&&board===id?title.value:byId.get(id).title
+  }));
+ }
+ return {load,visit,toggle,forget,hits,recents:()=>recent.slice(),has:id=>favorites.includes(id)};
+})();
 const originalIcons=['🧭','🌿','🌊','🪐','🎨','🏔️','🌙','📷','💡','🪴'];
 const emojiCache=new Map();
 const mapSuffix=id=>model.profile?.split(/[\\/]/).pop()==='workspace'?id:model.profile+'.'+id;
@@ -176,6 +213,7 @@ const spaceMap=(()=>{
   const owners=new Map(),pairs=new Set();
   for(const placement of model.placements){
    const asset=libraryId(placement),board=placement.board;
+   if(!byId.has(board))continue;
    if(!owners.has(asset))owners.set(asset,[]);
    const previous=owners.get(asset);
    if(previous.includes(board))continue;
@@ -212,16 +250,116 @@ const spaceMap=(()=>{
   }finally{opening=false;pending=false;}
  }
  const menu=q('#spaceMenu'),confirmDelete=q('#deleteDialog');
- let targetSpace;
+ // The overview is a modal layer. It never moves nodes or writes map_state.
+ const overview=q('#spaceOverview'),query=q('#overviewQuery'),rows=q('#overviewRows');
+ const filter=q('#overviewFilter'),sort=q('#overviewSort');
+ let returnView=null;
+ function refreshOverview(){
+  const term=query.value.trim().toLowerCase();
+  const ranks=new Map(spaceShortcuts.recents().map((id,i)=>[id,i]));
+  const rank=s=>ranks.get(s.id)??Infinity;
+  const collator=new Intl.Collator(document.documentElement.lang,{numeric:true,sensitivity:'base'});
+  const matches=model.spaces.filter(s=>{
+   if(filter.value==='archive'&&!s.archived||filter.value==='active'&&s.archived)return false;
+   if(filter.value==='stars'&&!spaceShortcuts.has(s.id))return false;
+   return s.title.toLowerCase().includes(term);
+  });
+  matches.sort((a,b)=>(sort.value==='recent'&&rank(a)-rank(b))||collator.compare(a.title,b.title)||a.id-b.id);
+  q('#overviewCount').textContent=matches.length?tr('Найдено ')+matches.length:tr('Нет совпадений');
+  const fragment=document.createDocumentFragment();
+  for(const s of matches){
+   const row=document.createElement('div'),open=button(''),star=button('');
+   const name=document.createElement('span'),status=document.createElement('small');
+   name.textContent=[spaceEmoji(s.id),s.title].filter(Boolean).join(' ');
+   status.textContent=tr(s.archived?'Архив':'Активно');
+   open.append(name,status);open.title=s.title;
+   open.onclick=()=>{
+    if(pending||opening||drag)return;
+    returnView={width:map.clientWidth,height:map.clientHeight,x,y,z};
+    overview.close();openNode({id:s.id,el:q('#overviewOpen')});
+   };
+   function syncStar(){
+    const pinned=spaceShortcuts.has(s.id);
+    star.textContent=pinned?'★':'☆';star.setAttribute('aria-pressed',String(pinned));
+    star.title=tr(pinned?'Убрать из избранного':'Добавить в избранное');
+    star.setAttribute('aria-label',star.title+' · '+s.title);
+   }
+   syncStar();
+   star.onclick=()=>{
+    spaceShortcuts.toggle(s.id);syncStar();
+    nodes.find(n=>n.id===s.id)?.el.classList.toggle('favorite',spaceShortcuts.has(s.id));
+    if(filter.value==='stars'){refreshOverview();(rows.querySelector('button')||query).focus();}
+   };
+   row.append(open,star);fragment.append(row);
+  }
+  rows.replaceChildren(fragment);rows.scrollTop=0;
+ }
+ q('#overviewOpen').onclick=()=>{
+  if(pending||drag||opening)return;
+  hidePeek();query.value='';filter.value='all';refreshOverview();overview.showModal();
+ };
+ q('#overviewBack').onclick=()=>overview.close();
+ overview.onclose=()=>rows.replaceChildren();
+ query.oninput=filter.onchange=sort.onchange=refreshOverview;
+ overview.onkeydown=e=>{
+  if(e.isComposing||e.target.tagName==='SELECT')return;
+  if(e.key==='Enter'&&e.target===query){e.preventDefault();rows.querySelector('button')?.click();}
+  if(!['ArrowUp','ArrowDown'].includes(e.key))return;
+  const row=e.target.parentElement,down=e.key==='ArrowDown';
+  const next=e.target===query?(down?rows.firstElementChild:rows.lastElementChild):
+   (down?row.nextElementSibling:row.previousElementSibling);
+  if(e.target!==query&&row.parentElement!==rows)return;
+  e.preventDefault();(next?.firstElementChild||query).focus();
+ };
+
+ let targetSpace,showArchived=false;
+ const archiveFilter=q('#showArchived');
+ archiveFilter.onclick=()=>{
+  if(pending||opening||drag)return;
+  showArchived=!showArchived;render();
+ };
+ q('#toggleArchive').onclick=async()=>{
+  if(!menu.open||!targetSpace||pending)return;
+  const space=targetSpace,archived=!space.archived;
+  pending=true;menu.close();
+  try{
+   await mapWrites.catch(()=>{});
+   await invoke('set_space_archived',{board:space.id,archived});
+   space.archived=archived;
+   listSpaces();render();
+   show(tr(archived?'В архиве':'На карте')+' · '+space.title,true);
+  }catch(error){show(tr('Ошибка: ')+tr(String(error)));}
+  finally{pending=false;}
+ };
  function openMenu(e,s){
   e.preventDefault();
   if(pending||opening||drag)return;
   targetSpace=s;
+  q('#toggleArchive').textContent=tr(s.archived?'Вернуть из архива':'Архивировать Space');
+  q('#askDelete').hidden=!!s.archived;
+  q('#toggleFavorite').textContent=tr(spaceShortcuts.has(s.id)?'Убрать из избранного':'Добавить в избранное');
   menu.showModal();
   const box=e.currentTarget.getBoundingClientRect();
   menu.style.left=clamp(e.clientX||box.left,6,innerWidth-menu.offsetWidth-6)+'px';
   menu.style.top=clamp(e.clientY||box.bottom,6,innerHeight-menu.offsetHeight-6)+'px';
  }
+
+ q('#duplicateSpace').onclick=()=>{
+  if(!menu.open||!targetSpace||pending)return;
+  const {id,title}=targetSpace;
+  menu.close();
+  workspace('duplicate',{id,title});
+ };
+
+ q('#toggleFavorite').onclick=()=>{
+  if(!menu.open||!targetSpace||pending)return;
+  const id=targetSpace.id;
+  menu.close();
+  spaceShortcuts.toggle(id);
+  const node=nodes.find(n=>n.id===id)?.el;
+  node?.classList.toggle('favorite',spaceShortcuts.has(id));
+  node?.focus({preventScroll:true});
+ };
 
  const rename=q('#renameDialog'),nameField=q('#renameTitle');
  q('#askRename').onclick=()=>{
@@ -260,6 +398,7 @@ const spaceMap=(()=>{
    const layout=[...model.placements,...model.notes,...model.empty_groups].filter(p=>p.board===id).sort(layoutOrder);
    await mapWrites.catch(()=>{});
    await invoke('delete_space',{board:id,title,brief,layout,reference:targetSpace.reference});
+   spaceShortcuts.forget(id);
    model.spaces=model.spaces.filter(s=>s.id!==id);
    model.placements=model.placements.filter(p=>p.board!==id);
    if(board===id)board=model.spaces[0]?.id??0;
@@ -272,7 +411,12 @@ const spaceMap=(()=>{
  };
  function render(){
   hidePeek();threads.replaceChildren();world.replaceChildren(threads);links=[];nodes=[];
-  q('#total').textContent=model.spaces.length;
+  const count=model.spaces.filter(s=>s.archived).length;
+  if(!count)showArchived=false;
+  archiveFilter.hidden=!count;
+  archiveFilter.setAttribute('aria-pressed',String(showArchived));
+  archiveFilter.textContent=tr(showArchived?'Скрыть архив':'Показать архив')+' · '+count;
+  q('#total').textContent=model.spaces.length-(showArchived?0:count);
   const items=[...model.spaces,{id:0,title:tr('Новое пространство')}];
   const positions=new Map();
   for(const s of model.spaces){
@@ -285,8 +429,9 @@ const spaceMap=(()=>{
   for(const [i,s] of items.entries()){
    const el=button(''),icon=document.createElement('i'),label=document.createElement('span');
    el.className='node'+(!s.id?' add':s.id===board?' current':'');
+   if(s.id&&spaceShortcuts.has(s.id))el.classList.add('favorite');
    if(!s.id)el.dataset.icon='add';icon.textContent=s.id?spaceEmoji(s.id):'';icon.setAttribute('aria-hidden','true');
-   label.textContent=s.title;el.title=s.title;if(icon.textContent)el.append(icon);el.append(label);world.append(el);
+   label.textContent=s.title;el.title=s.title;if(icon.textContent)el.append(icon);el.append(label);
    const n={el,id:s.id,x:0,y:0};
    const saved=positions.get(s.id);
    if(saved){n.x=saved.x;n.y=saved.y;}
@@ -303,6 +448,12 @@ const spaceMap=(()=>{
     }while(occupied.some(a=>Math.abs(a.x-n.x)<235&&Math.abs(a.y-n.y)<85));
    }
    if(!saved)occupied.push(n);
+   if(s.archived&&!showArchived)continue;
+   if(s.archived){
+    const badge=document.createElement('small');
+    badge.textContent=tr('Архив');el.prepend(badge);
+   }
+   world.append(el);
 
    el.style.setProperty('--arrival',(70+Math.min(i,7)*35)+'ms');
    nodes.push(n);el.onclick=()=>openNode(n);
@@ -321,6 +472,10 @@ const spaceMap=(()=>{
  }
  function home(){
   document.body.classList.add('home');render();show(hint());initialized=true;
+  if(returnView?.width===map.clientWidth&&returnView.height===map.clientHeight){
+   ({x,y,z}=returnView);draw();
+  }
+  returnView=null;
  }
  map.onpointerdown=e=>{
   if(e.button||drag||opening||e.target.closest('#mapTools'))return;
@@ -367,11 +522,19 @@ const spaceMap=(()=>{
  q('#all').onclick=fitMap;
  q('#home').onclick=()=>workspace('map');
  q('#new').addEventListener('click',e=>{if(opening||drag)e.stopImmediatePropagation();},true);
- new ResizeObserver(()=>{if(initialized)fitMap();}).observe(map);
+ // Hiding the map reports a zero size. Reopening at the same size is not a resize.
+ let lastWidth=0,lastHeight=0;
+ new ResizeObserver(()=>{
+  const w=map.clientWidth,h=map.clientHeight;
+  if(!w||!h||w===lastWidth&&h===lastHeight)return;
+  lastWidth=w;lastHeight=h;
+  if(initialized)fitMap();
+ }).observe(map);
  return {show:home,hide,transition,hint};
 })();
 invoke('snapshot').then(data=>{
  model=data;
+ spaceShortcuts.load();
  startServices();
  for(const row of data.map_state){
   emojiCache.set(row.board,row.emoji);mapPositions.set(row.board,row);
